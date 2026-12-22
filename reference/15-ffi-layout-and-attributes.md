@@ -158,6 +158,8 @@ Pass compiled C, C++, or Rust objects and archives with `--native-object` (repea
 - `cinch emit-object lib.cinch -o libfoo.o` emits a native object plus its `.abi.json` manifest.
 - `cinch cxx <bindings.json> --out-dir <dir>` and `cinch cxx build ...` generate C++17 bindings and build native C++ exports or Godot GDExtensions.
 
+Rust code links as a shared library. A Rust static library (`crate-type = ["staticlib"]`) carries Rust's allocator shims (`__rust_alloc` and its three siblings), which Cinch's runtime also defines, so linking one fails with `multiple definition`. Build the crate with `crate-type = ["cdylib"]`, pass the shared library with `--native-object libfoo.so`, and let the dynamic loader find it at run time (an rpath, or `LD_LIBRARY_PATH`).
+
 Package-level native link inputs (such as `link` and `pkg-config`) live in [Chapter 01](01-using-the-compiler.md#output-linking-and-optimization) and [Chapter 29](29-package-management.md). Unresolved `foreign import` symbols fail at link time when `clang` links the binary:
 
 ```text
