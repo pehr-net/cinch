@@ -306,9 +306,8 @@ foreign import ccall "cinch.runtime.processArg" raw-arg: (i < arg-count) => (i: 
 -- nothing at all arrive intact: this reads the operating system's
 -- own `argv` words, so there is no splitting, quoting or trimming
 -- between the shell's exec and this list.
--- `process-args` is an effectful computation, so it takes the `Unit`
--- an effectful value always takes in this tree (`main :: Unit ->{IO
--- r} Int`'s shape): `process-args ()`.
+-- `process-args` is an effectful value, not a function: bind it in a
+-- `do` block, `words <- process-args`.
 process-args: [IO] Result ProcessError (List String)
 process-args = case arg-count == 0 of
   True -> Ok Nil
