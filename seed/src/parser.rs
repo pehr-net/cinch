@@ -761,6 +761,23 @@ fn with_machine_target(attrs: Vec<Attribute>, machine: &Name) -> Result<Vec<Attr
     Ok(out)
 }
 
+/// The reserved word a keyword token spells, or `None` for a name.
+fn reserved_word(tok: &Tok) -> Option<String> {
+    match tok {
+        Tok::VarId(_) | Tok::ConId(_) => None,
+        other => token_as_ident_segment(other),
+    }
+}
+
+/// The refusal for a reserved word in a name's place, worded as Stage 3 words it, with the
+/// reference section that lists every reserved word.
+fn reserved_name_message(word: &str) -> String {
+    format!(
+        "`{word}` is a reserved keyword and cannot be used as a name \
+         (every reserved word: reference/02-lexical-structure.md#identifiers-and-keywords)"
+    )
+}
+
 pub(crate) fn token_as_ident_segment(tok: &Tok) -> Option<String> {
     match tok {
         Tok::VarId(s) | Tok::ConId(s) => Some(s.clone()),
@@ -1599,7 +1616,12 @@ impl<'a> Parser<'a> {
             Tok::VarId(_) | Tok::LParen => self.parse_sig_or_equation(),
             _ if self.at_splice() => self.parse_sig_or_equation(),
             t if modifier_name(&t).is_some() => self.parse_sig_or_equation(),
-            t => Err(self.err(format!("expected a declaration, found {}", describe(&t)))),
+            t => Err(self.err(match reserved_word(&t) {
+                Some(word) if matches!(self.peek_tok_at(1), Some(Tok::Colon | Tok::Equals)) => {
+                    reserved_name_message(&word)
+                }
+                _ => format!("expected a declaration, found {}", describe(&t)),
+            })),
         }
     }
 
@@ -2133,7 +2155,10 @@ impl<'a> Parser<'a> {
                 self.expect(&Tok::RParen, "`)`")?;
                 Ok(Name::new(op, span))
             }
-            t => Err(self.err(format!("expected a name, found {}", describe(&t)))),
+            t => Err(self.err(match reserved_word(&t) {
+                Some(word) => reserved_name_message(&word),
+                None => format!("expected a name, found {}", describe(&t)),
+            })),
         }
     }
 
@@ -2637,6 +2662,11 @@ impl<'a> Parser<'a> {
             self.expect_tight_colon("`:` after `law` name")?;
             let ty = self.parse_type()?;
             return Ok(SigItem::Law((name, ty)));
+        }
+        if matches!(self.peek_tok_at(1), Some(Tok::Colon)) {
+            if let Some(word) = reserved_word(self.peek_tok()) {
+                return Err(self.err(reserved_name_message(&word)));
+            }
         }
         if self.parse_modifier()?.is_some() {
             return Err(self.err(
