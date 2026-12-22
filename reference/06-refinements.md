@@ -231,6 +231,19 @@ main = case safe-div 8 2 of
   None -> 2
 ```
 
+A branch fact attaches to a variable, not to a projection. `if 0 <= a.len then nat-from-i64 a.len else 0` is refused for want of `0 <= a.len`; binding the field first gives the fact a variable to attach to:
+
+<!-- cinch:run exit=0 -->
+```cinch
+data Span = { len: I64 }
+
+size: Span -> Nat
+size a = let n = a.len in if 0 <= n then nat-from-i64 n else 0
+
+main: Int
+main = if size (Span { len = 3 }) == 3 then 0 else 1
+```
+
 # Control-flow facts
 
 Ordinary branching expressions automatically introduce facts into their branches without allocating `Dec` or naming witnesses. Because `if c then a else b` elaborates to `case c of True -> a; False -> b`, the `True` branch gains `c` and the `False` branch gains its negation. All four patterns below discharge the `NonZero` requirement of `/`:
