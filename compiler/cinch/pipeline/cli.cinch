@@ -46,13 +46,14 @@ import cinch/document
 import data/bytes (bytes-compare, bytes-len)
 import data/bytes-builder (BytesBuilder, bb-with-capacity, bb-push-bytes, bb-finish)
 import data/hash-map (HashMap, hash-map-empty, hash-map-insert, hash-map-lookup)
-import data/list (any, elem, map, reverse)
+import data/list (all, any, elem, map, reverse)
 import data/nat (nat-to-int, checked-nat-to-i64)
 import data/machine (eq-u64, wrapping-i64-to-u64, max-bound-u64)
 import data/path (Path, path-from-string, path-to-string, path-normalize, path-stem, path-dirname, path-join)
-import data/string (string-concat, string-from-bytes, string-to-bytes)
+import data/string (string-concat, string-from-bytes, string-to-bytes, unpack)
 import effect/fs (FsError, FileIsFile, file-meta-kind, file-meta-size, fs-metadata, fs-read, fs-rename, fs-write)
-import text/scan (string-contains, string-strip, string-starts-with, string-drop)
+import text/scan (string-contains, string-strip, string-starts-with, string-drop, string-join, string-split-on)
+import data/char (is-ascii-digit)
 import text/parse (Bundle, Failed, ParseOutcome, Parsed, render-bundle)
 import text/show (int-to-string, nat-to-string)
 import text/string-builder (with-string-sink-file, sb-sink-push-str)
@@ -90,7 +91,7 @@ export pipeline-interface-failed, pipeline-ok, pipeline-parse-failed, pipeline-r
 export pipeline-write-failed, profile-tuning, provider-matches-profile, publish-object-client
 export StdinLine, EndOfInput, InvalidEncoding, InputLine
 export publish-object-client-tuned, read-stdin-line, rebuild-source-interface, recheck-indexed-overlays
-export recheck-source-overlays, refresh-resident-file, refusal-path, replace-object-package
+export recheck-source-overlays, refresh-resident-file, refusal-path, replace-object-package, label-refusal
 export replace-overlay-interface, report-target-refusal, retain-resolved-source, run-incremental-request-env
 export serialize-artifacts, serialize-artifacts-hashed, serialize-exported-hashed, serve-object-builds
 export serve-object-client, serve-object-client-tuned, serve-stream-client-tuned, serve-stream-loop
@@ -245,6 +246,35 @@ compile-source-profile-mode-tuned tuning inlining reclaim selection mode source 
     other -> case fs-read (path-from-string source) of
       Err e -> pipeline-read-failed
       Ok src -> after-parse-tuned tuning (effective-inlining tuning inlining) reclaim profile mode source src (parse-for-tuning tuning source src hash-map-empty) ir exe report
+
+-- | Each `rung:line:col: message` line of the refusal beside `ir` names the
+-- source file it is about, as `(in file:line:col)`, the form a bundle's
+-- `-- source:` labels give, so the reader opens the line rather than
+-- searching for it. A line that already names its file is kept as it is.
+-- True when the refusal was rewritten.
+label-refusal: String -> Path -> [IO] Bool
+label-refusal source ir = case fs-read (refusal-path ir) of
+  Err e -> False
+  Ok bytes -> case string-from-bytes bytes of
+    None -> False
+    Some text -> case string-split-on "\n" text of
+      [] -> False
+      rows -> case fs-write (refusal-path ir) (string-to-bytes (string-concat (string-join "\n" (map (label-refusal-line source) rows)) "\n")) of
+        Ok written -> True
+        Err e -> False
+
+label-refusal-line: String -> String -> String
+label-refusal-line source row =
+  if string-contains " (in " row then row
+  else case string-split-on ":" row of
+    rung : line : column : message : more | position-digits line && position-digits column && not (string-contains " " rung) ->
+      string-join "" [row, " (in ", source, ":", line, ":", column, ")"]
+    other -> row
+
+position-digits: String -> Bool
+position-digits text = case unpack text of
+  [] -> False
+  chars -> all is-ascii-digit chars
 
 compile-source-with-manifest: Bool -> Bool -> String -> String -> Path -> Path -> Path -> [IO] Int
 compile-source-with-manifest inlining reclaim manifest source ir exe report = compile-source-with-manifest-mode-at inlining reclaim None CompileAndRun manifest source ir exe report

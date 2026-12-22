@@ -23,7 +23,7 @@ import cinch/epoch (compiler-epoch)
 import cinch/driver (read-argv)
 import cinch/report (render-diagnostic)
 import cinch/parallel (CompileStrategy, Latency, Throughput, Release, CompileTuning, tuning-with-proof-cache, parse-compile-strategy, parse-nat-word, apply-worker-budget)
-import cinch/pipeline/cli (PipelineMode, TypesOnly, CheckOnly, BodiesOnly, EmitCore, EmitCoreAt, IrOnly, EmitOnly, EmitWithInterfaces, InterfacesOnly, ObjectOnly, CompileOnly, CompileAndRun, compile-source-profile-mode-tuned, compile-manifest-profile-mode-tuned, compile-source-with-object, compile-source-with-object-interfaces, four-words, pipeline-bad-args)
+import cinch/pipeline/cli (label-refusal, PipelineMode, TypesOnly, CheckOnly, BodiesOnly, EmitCore, EmitCoreAt, IrOnly, EmitOnly, EmitWithInterfaces, InterfacesOnly, ObjectOnly, CompileOnly, CompileAndRun, compile-source-profile-mode-tuned, compile-manifest-profile-mode-tuned, compile-source-with-object, compile-source-with-object-interfaces, four-words, pipeline-bad-args)
 import cinch/pipeline (compile-source-library-object)
 import cinch/pipeline/cli (ServeIr, ServeStream, ServeObject, compile-object-profile-mode-tuned, compile-project-object-ir-tuned, compile-object-lss-stats-tuned, compile-source-lss-stats-tuned, report-target-refusal)
 import cinch/pipeline/serve-object (serve-object-worker-tuned)
@@ -1096,8 +1096,15 @@ run-selected tuning mode manifest object-config wanted debug reclaim inlining ls
     None -> bad-args-with bad-args-msg
     Some (source, ir, exe, report) -> run-source tuning mode manifest object-config wanted debug reclaim inlining lss-stats source ir exe report
 
+-- | A compile of `source`, whose refusal names `source` on each line.
 run-source: CompileTuning -> PipelineMode -> Option String -> Option String -> Result String TargetProfile -> Bool -> Bool -> Bool -> Bool -> String -> String -> String -> String -> [IO] Int
-run-source tuning mode manifest object-config wanted debug reclaim inlining lss-stats source ir exe report = case object-config of
+run-source tuning mode manifest object-config wanted debug reclaim inlining lss-stats source ir exe report = do
+  code <- run-source-unlabelled tuning mode manifest object-config wanted debug reclaim inlining lss-stats source ir exe report
+  _ <- label-refusal source (path-from-string ir)
+  code
+
+run-source-unlabelled: CompileTuning -> PipelineMode -> Option String -> Option String -> Result String TargetProfile -> Bool -> Bool -> Bool -> Bool -> String -> String -> String -> String -> [IO] Int
+run-source-unlabelled tuning mode manifest object-config wanted debug reclaim inlining lss-stats source ir exe report = case object-config of
   Some configuration -> case (mode, manifest) of
     (IrOnly, Some file) ->
       if lss-stats then compile-object-lss-stats-tuned tuning inlining debug reclaim wanted mode file configuration source (path-from-string ir)
