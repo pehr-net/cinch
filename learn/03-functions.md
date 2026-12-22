@@ -27,6 +27,19 @@ main = if double 21 == 42 then 0 else 1
 
 The message reads `cinch: 1:1: missing signature for double (in main.cinch)`. Write the signature directly above the equation so the checker can verify the body against what you intended.
 
+# Names a definition cannot take
+
+A definition has no introducing keyword such as `def` or `fn`. The signature line names the binding at the left margin and states its type, and the equations under it define it. Because a line's first word decides what it declares, the language reserves its keywords everywhere a name can stand: a top-level definition, a signature method, a parameter or a `let` binder. Most are structural words (`case`, `where`, `data`), but a few are ordinary words you may reach for: `own`, `proof`, `law`, `spec`, `fact`, `component`, `try` and `catch`. The [keyword table](../reference/02-lexical-structure.md#identifiers-and-keywords) lists every one. Contextual keywords such as `table`, `test` and `open` remain free as names.
+
+The compiler names the word and where it stands:
+
+```text
+main: Int
+main = let own = 1 in own - 1
+```
+
+The message reads ``2:12: the parser cannot model this declaration: `own` is a reserved keyword and cannot be used as a name``. Rename the binding (`owned`, `owner`).
+
 # A complete program
 
 <!-- cinch:run exit=0 -->
@@ -148,6 +161,7 @@ That reports `type mismatch: expected Int, got Nat` on `fee`. Use `where` for he
 | Message | What produced it |
 | --- | --- |
 | `cinch: 1:1: missing signature for double (in main.cinch)` | a top-level equation with no signature |
+| ``2:12: ... `own` is a reserved keyword and cannot be used as a name`` | a reserved word used as a binding's name |
 | `cinch: 5:10: type mismatch: expected (Int -> Int), got Int (in main.cinch)` | `add 1` used where an `Int` is required |
 | `cinch: 5:14: cannot apply a value of type Int (in main.cinch)` | `inc 1 2` where `inc: Int -> Int` |
 | `cinch: 2:12: type mismatch: expected Int, got Bool (in main.cinch)` | `double: Int -> Bool` with body `n + n` |

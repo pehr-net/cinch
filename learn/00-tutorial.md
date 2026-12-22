@@ -22,7 +22,7 @@ Cinch shares curried functions, algebraic data types, pattern matching, type cla
 
 | Familiar ground | Chapter | What differs in Cinch |
 | --- | --- | --- |
-| Curried functions and arrow types | [3](03-functions.md) | Top-level definitions require signatures; `forall` is optional unless you need higher-rank types or custom `@T` order; `where` is strictly for function-local helpers. |
+| Curried functions and arrow types | [3](03-functions.md) | More words are reserved than in Haskell (`own`, `proof`, `law`, `spec`, `try`), and none can name a definition, method, parameter or binder; top-level definitions require signatures; `forall` is optional unless you need higher-rank types or custom `@T` order; `where` is strictly for function-local helpers. |
 | `data` declarations and pattern matching | [4](04-data-and-matching.md) | `data` unifies variants and records (`data Item = { price: Nat, quantity: Nat }`); fields project with `item.price`, updates use `Item { ..item, price = 10 }`, and `.price` is a first-class optic. |
 | Type classes | [9](09-signatures-and-instances.md) | Constraints use `=>`; `instance` declarations are implicit and unnamed by default (`named instance` opts into explicit naming); superclass entailment is explicit. |
 | `do` notation | [11](11-handlers-and-sequencing.md) | Plain `do` is direct let-sequencing; `<-?` short-circuits `Result` and `Option` without changing signatures; `do (Result)` selects local sequencing; effects sit in prefix `[E] T` rows; `handle ... with Eff` works inline. |
