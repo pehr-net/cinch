@@ -97,11 +97,21 @@ The reserved keywords cannot name ordinary values, and contextual keywords remai
 | Category | Keywords |
 | --- | --- |
 | Modules & declarations | `as`, `codata`, `data`, `effect`, `export`, `import`, `infix`, `infixl`, `infixr`, `instance`, `module`, `opaque`, `signature`, `type` |
-| Bindings & control flow | `case`, `do`, `else`, `handle`, `if`, `in`, `let`, `letrec`, `of`, `resume`, `return`, `then`, `where`, `with` |
-| Types, proofs & ownership | `corec`, `erased`, `forall`, `law`, `own`, `proof`, `Sigma`, `spec`, `to` |
-| Metaprogramming & foreign code | `ccall`, `component`, `fact`, `foreign`, `meta`, `prim`, `target` |
+| Bindings & control flow | `case`, `catch`, `do`, `else`, `handle`, `if`, `in`, `let`, `letrec`, `of`, `resume`, `return`, `then`, `try`, `where`, `with` |
+| Types, proofs & ownership | `corec`, `erased`, `forall`, `law`, `own`, `proof`, `Sigma`, `spec` |
+| Metaprogramming & foreign code | `ccall`, `component`, `fact`, `foreign`, `meta`, `prim` |
 | Contextual (headers & `scope/Table`) | `attr`, `extend`, `insert`, `join-cell`, `lattice`, `lint`, `local`, `named`, `open`, `package`, `rule`, `scoped`, `table`, `test`, `world` |
 | Contextual (after `by`) | `todo` |
+
+A reserved keyword where a name goes (a signature, a method, a parameter, a `let` binder) is refused at the keyword's own line and column, and the message names the word:
+
+```text
+2:12: the parser cannot model this declaration: `own` is a reserved keyword and cannot be used as a name
+```
+
+A record field may take a reserved word (`b.own`), since a field name follows `{` or `.`. `to` and `target` are names: `to` is a word only inside a temporal attribute's clauses, and `target` only in the retired form `target rewrite`.
+
+A declaration that starts with a retired word is refused with a message naming the form that replaced it, so these words cannot start a top-level definition, though they remain names everywhere else: `contract`, `generate`, `macro`, `quoteDecls`, `record`, `refine`, `refines`, `rewrite`, `stage`, `upgrade`, `using` and `when`, and the pairs `implicit instance` and `target rewrite`.
 
 Attributes begin with `#[...]` on the immediately following declaration, constructor, field, or nested module, and `#![...]` at the top of a file or nested module body to annotate that module itself.
 
