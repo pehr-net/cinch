@@ -1,6 +1,6 @@
 # Modules, signatures, instances, and packages
 
-In Cinch, a file's path relative to the package source root defines its module name (`data/list.cinch` is `data/list`), so ordinary files start directly with imports and declarations. The module checker enforces unambiguous name resolution, global type-class coherence, and checked binary interfaces across module and package boundaries.
+In Cinch, a file's path relative to the package source root defines its module name (`data/list.cinch` is `data/list`), so ordinary files start directly with imports and declarations. Without a package manifest, the source root is the directory of the file the command names: `cinch check arrow/buf.cinch` looks for that file's import `arrow/array` at `arrow/arrow/array.cinch`, so a module whose imports name its siblings by their paths is checked through a program at the root that imports it. The module checker enforces unambiguous name resolution, global type-class coherence, and checked binary interfaces across module and package boundaries.
 
 Build artifacts and incremental rechecking are covered in [artifacts and incremental compilation](18-artifacts-and-incremental.md); manifests, lockfiles, and registry workflows are in [packages, manifests, and the registry](29-package-management.md).
 
