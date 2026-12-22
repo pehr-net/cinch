@@ -44028,12 +44028,18 @@ fn arrow_count(ty: &Ty) -> usize {
 /// failures the same courtesy. The file comes from the driver's module-to-path
 /// map; an unknown module falls back to its own name, which is still better
 /// than nothing. The suffix leaves the span intact, so the language server's
-/// diagnostics keep their machine-readable position.
+/// diagnostics keep their machine-readable position. The suffix is
+/// `file:line:col` when the span has a position, the form editors and
+/// terminals open directly, as Stage 3 writes it.
 fn in_module(file: &str, e: Error) -> Error {
     if e.message.contains(" (in ") {
         return e;
     }
-    Error { span: e.span, message: format!("{} (in {})", e.message, file) }
+    let place = match e.span {
+        Some(span) if span.line() > 0 => format!("{file}:{}:{}", span.line(), span.col()),
+        _ => file.to_string(),
+    };
+    Error { span: e.span, message: format!("{} (in {place})", e.message) }
 }
 
 /// An imported module's headers, replayed through this checker, must give
