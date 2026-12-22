@@ -191,6 +191,8 @@ Effect labels may carry a region-like identity `r` that ties operations to a spe
 
 Effect labels such as `[IO r]` carry their lexical runtime evidence directly. Host boundaries (`main` and `foreign export ccall`) introduce root runtime authority automatically, while pure capability factories constrain `Runtime r =>`.
 
+`main` has one of three types: `Int`, `[IO r] Int`, or `Unit -> [e] Int`, with at most one root host region and no constraints. A `main` that also calls foreign code lists `IO` without a region: `main: [Foreign Lib, IO] Int` is accepted, while `[IO r, Foreign Lib] Int` and `Unit -> [IO r, Foreign Lib] Int` are refused.
+
 ## Constraints (`=>`), `with`, and `@{...}`
 
 Type-class and capability constraints use Haskell-style `C => T` (or `(C1, C2) => T`) syntax. Binder names are optional: omit them when only the constraint is needed (`Read Config => Int`), or name them (`(cfg: Read Config) => Int`) when forwarding or overriding explicitly.
