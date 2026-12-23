@@ -298,6 +298,61 @@ If the function passed to `congr` does not produce the expected equality, the ch
 
 Executable functions are total by default: recursive definitions must decrease structurally or supply a `#[decreases(expr)]` measure unless marked `#[diverges]`. To keep `Prop` logically consistent, every `spec` and `proof` definition must terminate unconditionally, and every inductive `data` type must be strictly positive.
 
+## Termination of executable recursion in practice
+
+The size-change checker can follow a record field and the pieces of a constructor pattern across mutually recursive calls. Here `size` descends into the tree's forest. The `More` branch passes the child tree and the remaining forest to the next calls.
+
+<!-- cinch:run exit=0 -->
+```cinch
+import data/core
+import data/machine
+
+data Tree = { label: I64, kids: Forest }
+
+data Forest
+  | Done
+  | More Tree Forest
+
+size: Tree -> I64
+size t = wrapping-add-i64 1 (size-all t.kids)
+
+size-all: Forest -> I64
+size-all f = case f of
+  Done -> 0
+  More t rest -> wrapping-add-i64 (size t) (size-all rest)
+
+main: Int
+main = if size (Tree { label = 0, kids = More (Tree { label = 1, kids = Done }) Done }) == 2 then 0 else 1
+```
+
+A depth limit can also be part of the function's meaning. The next example counts a truncated tree. With depth zero it counts the trees in the current list and skips their children. With depth one it also counts their immediate children.
+
+The explicit measure `(depth, ts)` decreases lexicographically. The call on `kids-of t` decreases `depth`. The sibling call keeps the same depth and uses the tail `rest`.
+
+<!-- cinch:run exit=0 -->
+```cinch
+import data/core
+import data/machine
+
+data Tree = { label: I64, kids: List Tree }
+
+kids-of: Tree -> List Tree
+kids-of t = t.kids
+
+#[decreases(depth, ts)]
+count: Nat -> List Tree -> I64
+count depth ts = case ts of
+  Nil -> 0
+  Cons t rest -> wrapping-add-i64 (if depth == 0 then 1 else wrapping-add-i64 1 (count (depth - 1) (kids-of t))) (count depth rest)
+
+main: Int
+main =
+  let child = Tree { label = 1, kids = Nil }
+      root = Tree { label = 0, kids = Cons child Nil }
+      trees = Cons root Nil
+  in if count 0 trees == 1 && count 1 trees == 2 then 0 else 1
+```
+
 ## `spec` and `proof` termination
 
 A `spec` function defines pure ghost logic for specifications and type-level reasoning; a `proof` defines a proposition witness. Both must decrease structurally on an inductive argument on every recursive call:
