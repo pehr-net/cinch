@@ -40,13 +40,36 @@ impl Base {
             Ok(base)
         })
     }
+
+    /// Supply the scalar definitions from `library.ll` beside a file-backed
+    /// base object to optimised builds. Check the IR against the packed ABI
+    /// even when no definitions qualify for import.
+    pub fn import_scalars(mut self, clang: &str) -> Result<Self, String> {
+        let path = sys::resolve_path(&self.object.with_file_name("library.ll"));
+        let bytes = fs::read(&path)
+            .map_err(|e| format!("read base library IR {}: {e}", path.display()))?;
+        if self.manifest.get_str("ir_content_hash")
+            != Some(crate::bootstrap_interfaces::content_hash(&bytes).as_str())
+        {
+            return Err(format!(
+                "{} is not the IR of the base's interfaces",
+                path.display()
+            ));
+        }
+        self.scalar_imports = Imports::from_ir(&self.target, &bytes, clang)?.map(Arc::new);
+        Ok(self)
+    }
 }
 
 impl Imports {
     fn build(provider: &bootstrap::ProviderInfo, clang: &str) -> Result<Option<Self>, String> {
         let target = text(field(&provider.configuration, "target")?)?;
         let (_, bytes) = crate::base_artifact::library_ir_bytes(provider)?;
-        let ir = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+        Self::from_ir(target, &bytes, clang)
+    }
+
+    fn from_ir(target: &str, bytes: &[u8], clang: &str) -> Result<Option<Self>, String> {
+        let ir = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
         let source = scalar_definitions(ir);
         if source.is_empty() {
             return Ok(None);
@@ -188,6 +211,39 @@ fn dependency(body: &str) -> Option<Option<&str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_imports_check_the_ir_even_without_scalar_definitions() {
+        let dir = sys::TempDir::new("cinch-file-imports-").unwrap();
+        let out = dir.path();
+        let target = "x86_64-unknown-linux-gnu";
+        let ir = b"define void @noop() { ret void }\n";
+        let package = out.join("base.cpk");
+        let object = out.join("library.o");
+        let path = out.join("library.ll");
+        let metadata = json::obj([
+            ("interfaces", array([])),
+            ("ir_content_hash", s(&crate::bootstrap_interfaces::content_hash(ir))),
+        ]);
+        fs::write(&package, crate::pack_interfaces::pack(&[], Some(&metadata)).unwrap()).unwrap();
+        fs::write(&object, b"object").unwrap();
+        // Prepopulate the stub so neither step needs a host LLVM installation.
+        let tag = &sha256::digest(target.as_bytes())[..12];
+        fs::write(out.join(format!("provider-stub-{tag}.o")), b"stub").unwrap();
+        let clang = path_str(&out.join("no-clang"));
+        let base = Base::from_files(target, &package, &object, &out.join("runtime.a"), out, &clang)
+            .unwrap();
+
+        let missing = base.clone().import_scalars(&clang).err().unwrap();
+        assert!(missing.contains("library.ll"), "{missing}");
+        fs::write(&path, b"; stale\n").unwrap();
+        let stale = base.clone().import_scalars(&clang).err().unwrap();
+        assert!(stale.contains("is not the IR"), "{stale}");
+        fs::write(&path, ir).unwrap();
+        let imported = base.clone().import_scalars(&clang).unwrap();
+        assert!(imported.scalar_imports.is_none());
+        assert_eq!(imported.identity, base.identity);
+    }
 
     #[test]
     fn only_closed_scalar_implementations_cross_the_module_boundary() {
