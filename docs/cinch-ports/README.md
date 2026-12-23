@@ -23,30 +23,21 @@ qualify, and lists the ones that do not, with the reason.
 Each repository's README holds its full record: conformance, speed with the flags and machine,
 and the friction met on the way.
 
-## Latest figures
+## Results
 
-One sum that maps an Arrow IPC file, reads its table and sums every column (4 columns of 8
-million rows, a tenth null, nulls as zero), median of 7 rounds after a warm-up, on chatg (12
-cores, Stage 3 at upstream `e5cec2255` with our patch series), 2026-12-23, milliseconds, lower
-is better:
-
-| Type | Cinch | arrow-rs | pyarrow |
-| --- | --- | --- | --- |
-| int64 | 11.0 | 17.5 | 18.3 |
-| int8 | 5.7 | 18.3 | 20.1 |
-
-On cincha (8 cores) the same int64 sum was 1.08 times arrow-rs's time: the margin moves with
-the machine, so a figure is quoted with its machine.
-
-FlatBuffers on cincha, 2026-12-23, milliseconds:
-
-| Task | Cinch | Rust | Python |
-| --- | --- | --- | --- |
-| read | 2.44 | 1.83 | 1774 |
-| build | 73.4 | 5.58 | 1099 |
+[results.md](results.md) tallies every port's newest committed bench run: per port and
+case, Cinch's time over the Rust crate's and over the Python package's, with a 95% interval
+and a significance test, the machine and the compiler on every row, and a geometric mean per
+port and overall. Each port's bench writes a record of every round
+(cinch-arrow's `portbench/`, Google Benchmark's JSON with our extensions). Each port's
+report is rendered from its records, and results.md from the ports' committed records, by
+one command each, so no figure here is typed by hand. The margins move with the machine,
+so a figure is quoted with its machine.
 
 ## Open
 
-- The Rust reference readers read unchecked, while Cinch proves every read in bounds. Reads of
-  verified and of trusted input are to be timed apart, so a comparison says which it is.
+- The Rust reference readers read unchecked, while Cinch proves every read in bounds. Every
+  record now says, per case, which input each implementation trusts, and the reports and
+  results.md say so beside the figure. A Rust read of verified input (FlatBuffers' verifier
+  before the read) is still to be timed, so the read comparison can be made like for like.
 - The third port is the first item of [candidates.md](candidates.md) not yet taken.
