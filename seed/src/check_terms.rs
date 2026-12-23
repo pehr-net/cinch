@@ -8010,13 +8010,96 @@ impl Checker {
         if matches!(compared, Ty::Prim(_)) && (has_arith(lhs) || has_arith(rhs)) {
             return None;
         }
-        let ((li, ri), arithmetic) = self.with_runtime_arithmetic(|| Ok((self.idx_of_term(lhs, env)?, self.idx_of_term(rhs, env)?))).ok()?;
+        let ((li, ri), arithmetic) = self.with_runtime_arithmetic(|| Ok((self.fact_index(env, lhs)?, self.fact_index(env, rhs)?))).ok()?;
         certificate.arithmetic = arithmetic;
+        let (li, ri) = self.difference_as_sum(env, lhs, rhs, li, ri);
         let prop = PTerm::Cmp(cmp, Box::new(li), Box::new(ri));
         match self.static_obligation(&prop) {
             Err(_) | Ok(ObligStatus::Timeout | ObligStatus::Unsupported) => None,
             Ok(_) => Some((prop, certificate)),
         }
+    }
+
+    /// A comparison operand as index arithmetic: a wrapping `I64` step of
+    /// the base library by a literal (`wrapping-add-i64 i 4`,
+    /// `wrapping-sub-i64 n 4`, from `prim/machine`) is its exact sum or
+    /// difference wherever the facts in scope keep that value in `I64`,
+    /// because there the machine step and the arithmetic one agree.
+    /// Anything else reads as `idx_of_term` reads it.
+    #[crate::grows_stack]
+    fn fact_index(&self, env: &Env, t: &ast::Term) -> Result<ITerm> {
+        match self.exact_wrapping_step(env, t)? {
+            Some(exact) => Ok(exact),
+            None => self.idx_of_term(t, env),
+        }
+    }
+
+    /// A comparison against an exact wrapping difference by a literal,
+    /// stated with the literal added on the other side: `x <= n - 4` is
+    /// `x + 4 <= n`, the same statement over the integers, in the form a
+    /// precondition states (`i + 4 <= bytes-len-i64 b`). The difference
+    /// reader treats arithmetic over a machine integer as one term, so only
+    /// that form meets the obligation.
+    fn difference_as_sum(&self, env: &Env, lhs: &ast::Term, rhs: &ast::Term, li: ITerm, ri: ITerm) -> (ITerm, ITerm) {
+        let moved = |side: &ast::Term, reading: &ITerm| match reading {
+            ITerm::Bin(IdxOp::Sub, a, k) if matches!(&**k, ITerm::Num(_))
+                && matches!(self.exact_wrapping_step(env, side), Ok(Some(_))) => Some(((**a).clone(), (**k).clone())),
+            _ => None,
+        };
+        let sum = |x: ITerm, k: ITerm| ITerm::Bin(IdxOp::Add, Box::new(x), Box::new(k));
+        match (moved(rhs, &ri), moved(lhs, &li)) {
+            (Some((a, k)), _) => (sum(li, k), a),
+            (None, Some((a, k))) => (a, sum(ri, k)),
+            _ => (li, ri),
+        }
+    }
+
+    /// The exact value of a base wrapping `I64` step by a literal `k`, when
+    /// the facts in scope keep it in range; `None` for any other term, a
+    /// module's own function of that name included. The range is stated
+    /// on the operand (`a <= 2^63 - 1 - k` for a sum by `k >= 0`), never on
+    /// the sum itself: a sort's range bounds the variables of that sort,
+    /// not arithmetic over them.
+    fn exact_wrapping_step(&self, env: &Env, t: &ast::Term) -> Result<Option<ITerm>> {
+        let ast::Term::App(f, args, span) = t else { return Ok(None) };
+        let ast::Term::Var(path) = &**f else { return Ok(None) };
+        if path.quals.is_empty() && env.lookup_name(&path.name).is_some() {
+            return Ok(None);
+        }
+        let [a, b] = args.as_slice() else { return Ok(None) };
+        let k: i128 = match b {
+            ast::Term::Int(d, _) => match d.parse() { Ok(k) => k, Err(_) => return Ok(None) },
+            ast::Term::Neg(inner, _) => match &**inner {
+                ast::Term::Int(d, _) => match d.parse::<i128>() { Ok(k) => -k, Err(_) => return Ok(None) },
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        let Ok(value) = self.resolve_var(path, path.span()) else { return Ok(None) };
+        if value.module != "prim/machine" || !matches!(value.kind, ValueKind::PrimDecl { .. }) {
+            return Ok(None);
+        }
+        let (op, step) = match value.name.as_str() {
+            "wrapping-add-i64" => (IdxOp::Add, k),
+            "wrapping-sub-i64" => (IdxOp::Sub, -k),
+            _ => return Ok(None),
+        };
+        let (min, max) = (i128::from(i64::MIN), i128::from(i64::MAX));
+        // The literal must fit I64. Subtracting I64_MIN has displacement
+        // 2^63 in i128 and is exact for every negative operand.
+        if k < min || k > max {
+            return Ok(None);
+        }
+        let operand = self.fact_index(env, a)?;
+        // `a + step` stays in range exactly when `a` is at most `max - step`
+        // (`step >= 0`) or at least `min - step` (`step < 0`).
+        let in_range = if step >= 0 {
+            PTerm::Cmp(IdxCmp::Le, Box::new(operand.clone()), Box::new(ITerm::Num((max - step).to_string().into())))
+        } else {
+            PTerm::Cmp(IdxCmp::Ge, Box::new(operand.clone()), Box::new(ITerm::Num((min - step).to_string().into())))
+        };
+        let exact = ITerm::Bin(op, Box::new(operand), Box::new(self.idx_of_term(b, env)?));
+        Ok(self.facts_prove(env, &in_range, *span).then_some(exact))
     }
 
     /// Recognize standard IEEE-754 float classification and comparison primitives

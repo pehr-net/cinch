@@ -1,0 +1,12 @@
+-- expect: check
+import data/core
+import data/machine
+
+require-low: (i <= -9223372036854775804) => (i: I64) -> I64
+require-low i = i
+
+check-low: I64 -> I64
+check-low i = if i < 0 && wrapping-sub-i64 i (-9223372036854775808) <= 4 then require-low i else 0
+
+main: Int
+main = 0

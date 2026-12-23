@@ -1,0 +1,12 @@
+-- expect: refuse "needs `Dec` evidence or a branch fact at this use"
+import data/core
+import data/machine
+
+require-low: (i <= -96) => (i: I64) -> I64
+require-low i = i
+
+check-low: I64 -> I64
+check-low i = if wrapping-sub-i64 i (-100) <= 4 then require-low i else 0
+
+main: Int
+main = 0
