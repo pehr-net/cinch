@@ -41,7 +41,7 @@ import data/hash-map (HashMap, hash-map-empty, hash-map-insert, hash-map-lookup)
 import data/list (any, filter-map, find)
 import data/option (map-option)
 import function/combinators (identity)
-import cinch/runtime-ir/plan (NoInline, ProgramInfo, RuntimeContext, TargetCaps, WorkerQueue, Writer, argument-words, arguments, assemble-ir-module, base, call, cat, constructor, data-declaration, definition-context, definition-parameters, definition-value-dependencies, display-global-name, empty-queue, entry-with-alloc, function-open, given-types, head, index-data, insn2, insn4, is-val-class, is-wasm-arch, join, line, list-is-singleton, list-null, named, program-borrow-modes, proof-stage-arities, refuse, render-globals, runtime-givens, runtime-source-set-trace, specialized-name, symbol, target-caps-of-profile, target-caps-of-wasm, value-llvm, value-parameters, word-class, worker-definition, worker-open, writer-program)
+import cinch/runtime-ir/plan (NoInline, ProgramInfo, RuntimeContext, TargetCaps, WorkerQueue, Writer, argument-words, arguments, assemble-ir-module, base, call, cat, constructor, data-declaration, definition-context, definition-parameters, definition-value-dependencies, display-global-name, empty-queue, entry-with-alloc, function-open, library-entry, given-types, head, index-data, insn2, insn4, is-val-class, is-wasm-arch, join, line, list-is-singleton, list-null, named, program-borrow-modes, proof-stage-arities, refuse, render-globals, runtime-givens, runtime-source-set-trace, specialized-name, symbol, target-caps-of-profile, target-caps-of-wasm, value-llvm, value-parameters, word-class, worker-definition, worker-open, writer-program)
 import category/foldable (foldr)
 import cinch/soa/table (any-flag, or-flag-lists)
 import cinch/runtime-ir/llvm (class-owner, class-vector, constructor-supported, data-descriptor, description-escaped, description-field, has-strict-values, is-immortal-enum-type, library-monomorphic-instance, repr-param-count, same-classes, storage-fields, val-code, wide-code)
@@ -670,7 +670,7 @@ emit-runtime-program-for-caps-cached-with-stats-and-source source-request tuning
     ([], Ok None) -> (case exports of
       [] -> Err [Diagnostic "bootstrap.runtime-ir" (Span 0 0 1 1) "runtime entry has no main definition"]
       other -> case settled-workers-with-plan-cached tuning plan definitions roots info cache dirty-names of
-        (settled, next-cache, emitted-n, reused-n) -> append-stats (finish-runtime-program-with-source (module-ir-header header checked) debug concurrent info definitions exports settled next-cache emitted-n reused-n ""))
+        (settled, next-cache, emitted-n, reused-n) -> append-stats (finish-runtime-program-with-source (module-ir-header header checked) debug concurrent info definitions exports settled next-cache emitted-n reused-n (library-entry wasm reclaim)))
     ([], Ok (Some d)) -> case entry-mode d of
       None -> Err [Diagnostic "bootstrap.runtime-ir" (Span 0 0 1 1) "runtime entry must be main :: Int or Unit -> Int, optionally effectful, without external evidence"]
       Some mode -> let name = d.name in

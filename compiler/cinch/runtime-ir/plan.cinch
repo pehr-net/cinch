@@ -48,7 +48,7 @@ export TargetCaps (..), UnfoldShape (..), WordArm, WorkerQueue (..), Writer (..)
 export call, case-dispatch, cat, char-word, checked-string-word, class-bindings, constructor, continue-if, count-boxed-ctor-arms, data-declaration, decimal-bytes, decision-word-type, definition-all-parameters, definition-context, definition-parameters, definition-rigids, definition-uses-ev, definition-value-dependencies
 export demand-key, dictionary-name, display-global-name, drop-givens, emit-lines, empty-queue, entry, entry-with-alloc, erased-decision-fields, erased-kind, ev-in-ev-function, ev-label-key, ev-specialized-name, ev-string-hash, exposed-worker, field-owner, flat-pattern-fields, foreign-type-equal
 export former-kind, fresh, fresh-serial, function-open, given-bindings, given-roots, given-types, global, global-parts, head, immediate-literal, index-data, insn-parts, insn2, insn3, insn4, insn5, insn6
-export irrefutable-fields, is-operation-head, is-val-class, is-value-type, is-wasm-arch, inttoptr-word, join, knot-slot-type, line, line-label, list-at-least-two, list-is-singleton, list-non-empty, list-null, load-loop-arguments, local, lookup-imm-bound, imm-word-bound, record-imm-bound, loop-metadata, named, nat-to-i64-clamped
+export irrefutable-fields, is-operation-head, is-val-class, is-value-type, is-wasm-arch, inttoptr-word, join, knot-slot-type, library-entry, line, line-label, list-at-least-two, list-is-singleton, list-non-empty, list-null, load-loop-arguments, local, lookup-imm-bound, imm-word-bound, record-imm-bound, loop-metadata, named, nat-to-i64-clamped
 export number, padding-words, pattern-type, program-arch, program-borrow-modes, program-has-view-proxies, program-ownership, program-returns-unique, program-wasm, program-wasm32, program-word-bits, proof-stage-arities, quant-word-class, raw-integer, recursive-call, refuse, render-globals, representation
 export resolve-view-proxy, row-can-yield, row-guarded, runtime-givens, runtime-parameters, runtime-source-call, runtime-source-class, runtime-source-pop, runtime-source-push, runtime-source-set-trace, runtime-source-slots, runtime-source-word-call, scheme-supported, shared-global, source-scheme-classes, specialized-name, start-tail-worker, store-loop-arguments
 export strict-value-field, symbol, move-scope-safe, tail-move-call, tail-move-call-args, tail-worker-name, take-parameter-root, target-caps-of-profile, target-caps-of-wasm, term-can-yield, term-local-use, term-uses-ev, type-arg-list, type-head, type-value-size-align, uniform-owner, val-class-align, val-class-size
@@ -1767,6 +1767,15 @@ entry-with-alloc wasm32 name mode reclaim alloc-init is-pool =
   if reclaim then "  call void @cinch_reclaim_enable()\n" else "",
   if wasm32 then "" else "  %count = sext i32 %argc to i64\n  call i64 @cinch_argv_init(i64 %count, ptr %argv)\n",
   if wasm32 && not is-pool then "  %exit = call i64 @cinch.typed.exit()\n" else "  %exit = call i64 @cinch_run_main(ptr @cinch.typed.exit)\n", "  %checked = call i64 @cinch_exit_check(i64 %exit)\n  %code = trunc i64 %checked to i32\n  ret i32 %code\n}\n"]
+-- The entry of a program with foreign exports and no `main`, a library its caller loads: a
+-- module constructor telling the runtime the program counts references
+-- (`cinch_reclaim_enable`), which a program's `main` does before anything else. As the seed's
+-- `reclaim_init`. Empty for a program that does not count.
+library-entry: Bool -> Bool -> String
+library-entry wasm32 reclaim = if reclaim then cat [
+  "define internal void @__cinch_reclaim_init()", function-open wasm32, "\nentry:\n  call void @cinch_reclaim_enable()\n  ret void\n}\n",
+  "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @__cinch_reclaim_init, ptr null }]\n"]
+  else ""
 display-global-name: String -> String
 display-global-name name = case export-global name of
   Ok pub -> pub
