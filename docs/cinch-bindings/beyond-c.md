@@ -53,7 +53,7 @@ What remains in our bindings layer, and how each goes:
 
 | Where | What | How it goes |
 | --- | --- | --- |
-| `project/src/library-init.c` | 15 lines: a load-time constructor that tells the runtime a library counts references, compiled with clang per library | an `llvm.global_ctors` entry in the library's IR, which the driver already edits, or an option of Stage 3's library mode |
+| `project/src/library-init.ll` | the load-time constructor that tells the runtime a library counts references: one `llvm.global_ctors` entry, made an object by llc, the LLVM back end Cinch's own code goes through | no C left; the compiler change below would remove the file |
 | The calling convention | exports and the route bridges meet at C's ABI (`extern "C"` in Rust, `ctypes` in Python) | stays: it is the machines' common ABI, which every language speaks, and no C is written or compiled for it |
 | The Python wheel | loads the library through `ctypes` | stays C-free; a PyO3 extension instead would add a compile per Python version for no gain |
 | Embedding CPython | the `pypi` route embeds Python through PyO3, Rust bindings to CPython's API | stays: Rust, no C compiled |
@@ -61,3 +61,26 @@ What remains in our bindings layer, and how each goes:
 
 Not ours to change, and not C code: clang is the driver Cinch's compilers use to turn their
 LLVM IR into objects. That is the compiler's back end; the bindings layer only passes it flags.
+
+## Could Cinch replace the constructor itself?
+
+Tested on 2026-12-23: not in Cinch source, today. Cinch has no way to declare code that runs
+when a library is loaded. The call that matters, `cinch_reclaim_enable`, is emitted by the
+compiler only inside a program's generated `main` (`compiler/cinch/runtime-ir.cinch`), and an
+export-only library has no `main`; the runtime's own documentation says "the code generator's
+global constructor" calls it, a constructor the code generator does not emit.
+
+Two ways remain:
+- **An init export the caller calls** (a Cinch function that imports `cinch_reclaim_enable`
+  and is exported). Untested, and worse whether or not it compiles: every caller (Python's
+  loader, the Rust crate, PostgreSQL, anyone linking the static archive) must call it before
+  anything else, and one that forgets runs without reclaiming memory, silently, with right
+  answers.
+- **The compiler emits it.** When a program has exports and no `main`, Stage 3 puts the call
+  in `llvm.global_ctors` itself, which is what the runtime's documentation already describes.
+  A small Patch Series candidate; with it, `library-init.ll` goes and the driver writes no
+  code of its own at all.
+
+Until then, the driver's IR file does the compiler's job, and it is the whole of it: checked
+on chatg with `stage3.py routes` and `package` passing and the built library's `.init_array`
+holding `cinch_reclaim_enable`.
