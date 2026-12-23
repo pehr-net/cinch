@@ -27,6 +27,18 @@ main = if double 21 == 42 then 0 else 1
 
 The message reads `cinch: 1:1: missing signature for double (in main.cinch)`. Write the signature directly above the equation so the checker can verify the body against what you intended.
 
+# Choosing a name
+
+Some everyday words, including `own`, `proof` and `try`, are reserved. For example, `let own = 1 in own - 1` fails because `own` cannot name a local binding. A small change to the name makes the expression valid.
+
+<!-- cinch:run exit=0 -->
+```cinch
+main: Int
+main = let owned = 1 in owned - 1
+```
+
+The [keyword table](../reference/02-lexical-structure.md#identifiers-and-keywords) also lists contextual words such as `table`, `test` and `open`. You can use these as ordinary names outside their special forms.
+
 # A complete program
 
 <!-- cinch:run exit=0 -->
