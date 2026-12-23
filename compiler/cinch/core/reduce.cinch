@@ -2,7 +2,7 @@ import cinch/soa/index (nat-to-u64-clamped)
 import cinch/nominal (GlobalSymbol)
 import cinch/core/residual (residual-call)
 import cinch/index
-import cinch/type/syntax (BufferLength, KProp, KType, Kind, TypeFamilyRuleSet, UApp, UArg, UBound, UCompare, UCon, UEnd, UError, UForall, UFun, UFunEff, UIndex, UIndexBorrowRead, UIndexByteLength, UIndexCall, UIndexConstructor, UIndexForget, UIndexList, UIndexMath, UIndexMeasure, UIndexPromote, UIndexStringLength, UIndexStructural, UIndexTuple, UPi, UProofFun, UPropAnd, UPropAscii, UPropExists, UPropFinite, UPropForall, UPropIff, UPropImplies, UPropLit, UPropNonNegative, UPropNonZero, UPropNonZeroPending, UPropNot, UPropNotNaN, UPropNotNull, UPropOr, UPropOrdered, UPropPositive, UQual, URefine, URequire, URigid, URow, UTuple, UType, UUsageArrow, UsageZero, WordToNat, index-measure-name, index-of-type, integer-carrier, nonzero-decimal, integer-literal-valid, normalize-index, promoted-ctor-name, type-text, value-kind)
+import cinch/type/syntax (BufferLength, KFun, KProp, KRegion, KType, Kind, TypeFamilyRuleSet, UApp, UArg, UBound, UCompare, UCon, UEnd, UError, UForall, UFun, UFunEff, UIndex, UIndexBorrowRead, UIndexByteLength, UIndexCall, UIndexConstructor, UIndexForget, UIndexList, UIndexMath, UIndexMeasure, UIndexPromote, UIndexStringLength, UIndexStructural, UIndexTuple, UPi, UProofFun, UPropAnd, UPropAscii, UPropExists, UPropFinite, UPropForall, UPropIff, UPropImplies, UPropLit, UPropNonNegative, UPropNonZero, UPropNonZeroPending, UPropNot, UPropNotNaN, UPropNotNull, UPropOr, UPropOrdered, UPropPositive, UQual, URefine, URequire, URigid, URow, UTuple, UType, UUsageArrow, UsageZero, WordToNat, index-measure-name, index-of-type, integer-carrier, nonzero-decimal, integer-literal-valid, normalize-index, promoted-ctor-name, type-text, value-kind)
 import cinch/type/pretty (apply-app-spine, empty-store, unwrap-app-spine)
 import cinch/type/subst (ascii-carrier, core-list-element, core-tuple-fields, float-carrier, index-runtime-admissible, kind-equal, length-carrier, make-index-math, normalize, ordered-carrier, refinement-view, same-shape, structural-call-valid, structural-function-equal, substitute-rigid-types, type-kind, typed-index-admissible, typed-index-carrier, valid-type)
 import cinch/type (Scheme, arrow-shape, erased-value-arrow, instantiate, map-type-immediate, mono, normalize-structural-call, pi-dependent, plain-core-normal-form, reduce-types, scheme-body, scheme-params, scheme-requirements, structural-arithmetic-result, substitute-bound, without-index-levels)
@@ -405,12 +405,48 @@ float-builtin-condition: ProofScope -> List Proposition -> CoreTerm -> Option Pr
 float-builtin-condition gamma facts term = case scoped-core-wrapper-call gamma facts term of
   Some actual -> float-primitive-builtin-condition gamma facts actual
   None -> float-primitive-builtin-condition gamma facts term
+-- An empty instantiation, or one region fixed by the nominal input.
+-- No independent type parameters or runtime evidence can disappear
+-- from the predicate's key (the global name and this local binder).
+condition-call-source: ProofScope -> String -> String -> UType -> List UType -> UType -> Bool
+condition-call-source gamma name identity function actuals carrier = case gamma.core-sources of
+  Some sources -> case (core-reduction-definition gamma name, core-reduction-native sources identity) of
+    (Some definition, Some canonical) | canonical.name == definition.name ->
+      let scheme = definition.scheme in
+      (case (scheme-requirements scheme, scheme-params scheme, actuals, carrier) of
+        ([], [], [], UCon _ KType) -> body-types-equal function (scheme-body scheme)
+        ([], [param], [region], UApp (UCon _ (KFun KRegion KType)) index) ->
+          kind-equal (param.kind) KRegion && valid-type region && kind-equal (type-kind region) KRegion &&
+            body-types-equal region index && body-types-equal function (substitute-bound [(param.id, region)] (scheme-body scheme))
+        other -> False)
+    other -> False
+  None -> False
+
+-- In a comparison, a pure call which returned a word can identify the
+-- same opaque application in a precondition. Never infer a body equation.
+#[diverges]
+condition-operand: ProofScope -> List Proposition -> CoreTerm -> Option Arithmetic
+condition-operand gamma facts term = case core-arithmetic gamma facts term of
+  Some value -> Some value
+  None -> case structural-core-spine term [] of
+    (CUse _ function (GlobalSymbol name) "value" actuals, [CLocal _ carrier id label []]) ->
+      if not (contract-equal (core-effects term) (URow UEnd)
+              && core-application-chain gamma facts term && proof-term gamma facts term) then None
+      else (case (scope-value id gamma, export-global name) of
+        (None, Ok identity) | condition-call-source gamma name identity function actuals carrier ->
+          let arguments = [UIndex carrier (IRigid id label 0)]
+              head = UCon ("fn:" <> identity) (opaque-call-kind arguments (core-type term))
+          in if opaque-call-signature function arguments (core-type term)
+             then typed-index-arithmetic gamma (apply-app-spine head arguments) else None
+        other -> None)
+    other -> None
+
 machine-condition: ProofScope -> List Proposition -> CoreTerm -> Option Proposition
 machine-condition gamma facts term = case (case term of
     CApply _ _ (CApply _ _ (CMethod _ _ name _ _ _ [CEInstance _ _ _ [] (CEArgumentsEnd _)]) first) second -> Some ("method:" <> name, [first, second])
     other -> core-primitive-operation gamma facts (case scoped-core-wrapper-call gamma facts term of Some actual -> actual; None -> term)) of
   Some (operation, [first, second]) | same-integer-carrier (core-type first) (core-type second) ->
-    (case (machine-comparison operation (core-type first), core-arithmetic gamma facts first, core-arithmetic gamma facts second) of
+    (case (machine-comparison operation (core-type first), condition-operand gamma facts first, condition-operand gamma facts second) of
       (Some relation, Some a, Some b) -> Some (PCompare relation a b)
       other -> None)
   other -> None
@@ -426,16 +462,16 @@ scoped-core-condition gamma facts term = if not (bool-type (core-type term)) the
       float-compare-prop-for op first second gamma facts
     else if same-integer-carrier (core-type first) (core-type second) then
       (case comparison-name op of
-        Some rel -> case core-arithmetic gamma facts first of
-          Some x -> case core-arithmetic gamma facts second of Some y -> Some (PCompare rel x y); None -> None
+        Some rel -> case condition-operand gamma facts first of
+          Some x -> case condition-operand gamma facts second of Some y -> Some (PCompare rel x y); None -> None
           None -> None
         None -> None) else None
   CApply s ty (CApply partial function method first) second ->
     (case float-builtin-condition gamma facts term of
       Some fp -> Some fp
       None -> case scoped-numeric-method-comparison gamma method first second of
-        Some relation -> case core-arithmetic gamma facts first of
-          Some a -> case core-arithmetic gamma facts second of Some b -> Some (PCompare relation a b); None -> None
+        Some relation -> case condition-operand gamma facts first of
+          Some a -> case condition-operand gamma facts second of Some b -> Some (PCompare relation a b); None -> None
           None -> None
         None -> machine-condition gamma facts term)
   CApply s ty function input ->

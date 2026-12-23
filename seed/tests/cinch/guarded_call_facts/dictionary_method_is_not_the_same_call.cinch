@@ -1,0 +1,22 @@
+-- expect: refuse "needs `Dec` evidence or a branch fact at this use"
+import data/core
+
+data Box = { count: I64 }
+
+signature Meter a
+  measure: a -> I64
+
+instance Meter Box
+  measure b = b.count
+
+len: Box -> I64
+len b = b.count
+
+get: (0 <= i, i < len b) => (b: Box) -> (i: I64) -> I64
+get b i = i
+
+f: (w: Meter Box) => Box -> Box -> I64 -> I64
+f b c i = if 0 <= i && i < measure b then get b i else 0
+
+main: Int
+main = 0
