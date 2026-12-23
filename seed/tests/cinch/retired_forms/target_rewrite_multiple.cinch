@@ -1,0 +1,8 @@
+-- expect: check
+import data/core
+
+target: Int -> Int -> Int
+target rewrite x = rewrite + x
+
+main: Int
+main = target 0 0

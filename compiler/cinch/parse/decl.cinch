@@ -752,9 +752,17 @@ parse-decl-recover-f fuel toks src fix =
   if fuel == 0 then PBad
   else case refuse-retired toks of
     Some refusal ->
-      let sp = retired-span refusal in
-      case recover-decl toks of
-        (_, tail) -> POk (DUnmodeled sp (retired-message refusal)) tail
+      -- In a function equation, rewrite can be a parameter of target.
+      -- Try the ordinary grammar before diagnosing the old rule syntax.
+      let equation = (case toks of
+            t : rest -> (case lt-token t of
+              TVar name | name == "target" -> parse-sig-or-eq toks src fix
+              _ -> PBad)
+            [] -> PBad) in
+      case equation of
+        POk d rest -> POk d rest
+        PBad -> case recover-decl toks of
+          (_, tail) -> POk (DUnmodeled (retired-span refusal) (retired-message refusal)) tail
     None -> case parse-decl (fuel - 1) toks src fix of
       POk d rest -> POk d rest
       PBad -> case recover-decl toks of
