@@ -42,11 +42,34 @@ impl Base {
     }
 }
 
+impl Base {
+    /// This base with the provider's scalar implementations given to LLVM at
+    /// each call site of an optimised build, as `with_scalar_imports` gives a
+    /// provider's. They come from the `library.ll` beside the base object,
+    /// which must be the IR the interface package records; unchanged when the
+    /// library defines none.
+    pub fn import_scalars(mut self, clang: &str) -> Result<Self, String> {
+        let path = sys::resolve_path(&self.object.with_file_name("library.ll"));
+        let bytes = io(fs::read(&path))?;
+        if self.manifest.get_str("ir_content_hash")
+            != Some(crate::bootstrap_interfaces::content_hash(&bytes).as_str())
+        {
+            return Err(format!("{} is not the IR of the base's interfaces", path.display()));
+        }
+        self.scalar_imports = Imports::from_ir(&self.target, &bytes, clang)?.map(Arc::new);
+        Ok(self)
+    }
+}
+
 impl Imports {
     fn build(provider: &bootstrap::ProviderInfo, clang: &str) -> Result<Option<Self>, String> {
         let target = text(field(&provider.configuration, "target")?)?;
         let (_, bytes) = crate::base_artifact::library_ir_bytes(provider)?;
-        let ir = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+        Self::from_ir(target, &bytes, clang)
+    }
+
+    fn from_ir(target: &str, bytes: &[u8], clang: &str) -> Result<Option<Self>, String> {
+        let ir = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
         let source = scalar_definitions(ir);
         if source.is_empty() {
             return Ok(None);
@@ -225,6 +248,51 @@ attributes #5 = { memory(none) norecurse nounwind }
         assert!(selected.contains("define i64 @\"math.wrapper\""));
         assert!(!selected.contains("probe-stack"));
         assert!(scalar_definitions(&ir.replace("add i64", "load i64")).is_empty());
+    }
+
+    fn base_beside(ir: &[u8], recorded: &[u8]) -> (sys::TempDir, Base) {
+        let dir = sys::TempDir::new("cinch-import-scalars-").unwrap();
+        fs::write(dir.path().join("library.ll"), ir).unwrap();
+        let path = |name: &str| dir.path().join(name);
+        let base = Base {
+            scalar_imports: None,
+            runtime: path("libcinchruntime.a"),
+            object: path("library.o"),
+            object_sha: String::new(),
+            interface_package: path("interfaces.cpk"),
+            interface_package_sha: String::new(),
+            target: "x86_64-unknown-linux-gnu".into(),
+            manifest: json::obj([(
+                "ir_content_hash",
+                Json::Str(crate::bootstrap_interfaces::content_hash(recorded)),
+            )]),
+            rows: BTreeMap::new(),
+            identity: String::new(),
+            stub: path("stub.o"),
+            stub_sha: String::new(),
+            stub_fnv: String::new(),
+        };
+        (dir, base)
+    }
+
+    #[test]
+    fn a_base_imports_scalars_only_from_the_ir_its_interfaces_record() {
+        let step = "\ndefine i64 @\"math.step\"(i64 %x) #3 {\n  %r = add i64 %x, 1\n  ret i64 %r\n}\n\
+            attributes #3 = { alwaysinline memory(none) norecurse nounwind }\n";
+        // Another library's IR is refused before clang runs.
+        let (_dir, base) = base_beside(step.as_bytes(), b"other IR");
+        let refused = base.import_scalars("/nonexistent/clang").err().unwrap();
+        assert!(refused.contains("is not the IR of the base's interfaces"), "{refused}");
+        // The recorded IR with no scalar implementation leaves the base as it was.
+        let plain = "\ndefine i64 @\"math.open\"(i64 %x) {\n  ret i64 %x\n}\n";
+        let (_dir, base) = base_beside(plain.as_bytes(), plain.as_bytes());
+        assert!(base.import_scalars("/nonexistent/clang").unwrap().scalar_imports.is_none());
+        // The recorded IR with one gives the base its bitcode.
+        let clang = std::env::var("CINCH_CLANG").unwrap_or_else(|_| "clang".into());
+        let (_dir, base) = base_beside(step.as_bytes(), step.as_bytes());
+        let imports = base.import_scalars(&clang).unwrap().scalar_imports.unwrap();
+        assert!(imports.directory.path().join("scalar.bc").is_file());
+        assert_eq!(imports.digest.len(), 64);
     }
 
     #[test]
