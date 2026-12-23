@@ -29,8 +29,8 @@ Geometric mean over the port's cases:
 
 ## Sources
 
-- [cinch-arrow](https://github.com/pehr-net/cinch-arrow) at `882ee1910` (cinch-bench/work): `bench/results/2026-12-23T1325-chatg.json`, 2026-12-23 on chatg; its full report is the repository's bench/report/README.md
-- [cinch-flatbuffers](https://github.com/pehr-net/cinch-flatbuffers) at `b0a6922d6` (cinch-bench/work): `bench/results/2026-12-23T1321-chatg.json`, 2026-12-23 on chatg; its full report is the repository's bench/report/README.md
+- [cinch-arrow](https://github.com/pehr-net/cinch-arrow) at `882ee1910` (main): `bench/results/2026-12-23T1325-chatg.json`, 2026-12-23 on chatg; its full report is the repository's bench/report/README.md
+- [cinch-flatbuffers](https://github.com/pehr-net/cinch-flatbuffers) at `b0a6922d6` (main): `bench/results/2026-12-23T1321-chatg.json`, 2026-12-23 on chatg; its full report is the repository's bench/report/README.md
 - cinch-protobuf: no record committed at `main` yet
 - cinch-parquet: no record committed at `main` yet
 
