@@ -287,10 +287,10 @@ emit-target-program profile inlining debug reclaim checked provider =
   emit-target-program-tuned default-tuning profile inlining debug reclaim checked provider
 after-resolve: TargetProfile -> Bool -> Bool -> PipelineMode -> Bytes -> Program -> Path -> Path -> Path -> [IO] Int
 after-resolve profile inlining reclaim mode src prog ir exe report =
-  after-resolve-tuned default-tuning profile inlining reclaim mode src prog ir exe report
+  after-resolve-tuned default-tuning profile inlining reclaim mode "" src prog ir exe report
 after-check: TargetProfile -> Bool -> Bool -> PipelineMode -> Bytes -> Result (List Diagnostic) CheckedProgram -> Path -> Path -> Path -> [IO] Int
 after-check profile inlining reclaim mode src result ir exe report =
-  after-check-tuned default-tuning profile inlining reclaim mode src result ir exe report
+  after-check-tuned default-tuning profile inlining reclaim mode "" src result ir exe report
 runtime-module-output: Result (List Diagnostic) String -> RuntimeOutput
 runtime-module-output result = case result of
   Err found -> failure-output (render-diagnostics found) pipeline-emit-refused

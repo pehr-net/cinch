@@ -44030,10 +44030,28 @@ fn arrow_count(ty: &Ty) -> usize {
 /// than nothing. The suffix leaves the span intact, so the language server's
 /// diagnostics keep their machine-readable position.
 fn in_module(file: &str, e: Error) -> Error {
-    if e.message.contains(" (in ") {
-        return e;
+    let place = match e.span {
+        Some(span) if span.line() > 0 && span.col() > 0 => format!("{file}:{}:{}", span.line(), span.col()),
+        _ => file.to_string(),
+    };
+    // Keep the innermost origin when a diagnostic crosses another module.
+    if let Some((_, origin)) = e.message.strip_suffix(')').and_then(|s| s.rsplit_once(" (in ")) {
+        if origin == place || origin.ends_with(".cinch") || e.span.is_some_and(|span| {
+            origin.ends_with(&format!(":{}:{}", span.line(), span.col()))
+        }) {
+            return e;
+        }
     }
-    Error { span: e.span, message: format!("{} (in {})", e.message, file) }
+    Error { span: e.span, message: format!("{} (in {place})", e.message) }
+}
+
+#[test]
+fn module_diagnostic_keeps_prose_and_the_first_position() {
+    let error = Error::at(crate::lexer::Span::new(7, 11), "mismatch (in argument 2) expected Int");
+    let named = in_module("lib/bump.cinch", error);
+    assert_eq!(named.message, "mismatch (in argument 2) expected Int (in lib/bump.cinch:7:11)");
+    assert_eq!(in_module("Main.cinch", named.clone()).message, named.message);
+    assert_eq!(in_module("Main.cinch", Error::plain("broken")).message, "broken (in Main.cinch)");
 }
 
 /// An imported module's headers, replayed through this checker, must give

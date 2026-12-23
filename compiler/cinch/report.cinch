@@ -160,12 +160,16 @@ push-source-diagnostics: Origins -> List Diagnostic -> StringBuilder %1 -> Strin
 push-source-diagnostics origins diagnostics sb = case diagnostics of
   [] -> sb
   first : rest -> push-source-diagnostics origins rest (sb-push-ascii (push-source-diagnostic origins first sb) 10)
-render-source-diagnostics-from: Bytes -> Bytes -> List Diagnostic -> String
-render-source-diagnostics-from prefix source diagnostics = case diagnostics of
+-- An origin on line zero gives ordinary files their recorded name and
+-- leaves every line number intact. Later bundle labels take precedence.
+render-source-diagnostics-at: String -> Bytes -> List Diagnostic -> String
+render-source-diagnostics-at name source diagnostics = case diagnostics of
   [] -> empty-string
-  other -> sb-finish (push-source-diagnostics (index-origins prefix source 0 1 []) diagnostics (sb-with-capacity 256))
-render-source-diagnostics: Bytes -> List Diagnostic -> String
-render-source-diagnostics source diagnostics = case diagnostics of
-  [] -> empty-string
-  _ -> if utf8-valid-from source 0 then render-source-diagnostics-from (string-to-bytes "-- source: ") source diagnostics
+  _ -> if utf8-valid-from source 0 then
+      let initial = if name == "" then [] else [(0, name)]
+          origins = index-origins (string-to-bytes "-- source: ") source 0 1 initial
+      in sb-finish (push-source-diagnostics origins diagnostics (sb-with-capacity 256))
     else render-diagnostics diagnostics
+
+render-source-diagnostics: Bytes -> List Diagnostic -> String
+render-source-diagnostics = render-source-diagnostics-at ""

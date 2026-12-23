@@ -9,6 +9,13 @@ check: Bool -> Int -> Int
 check yes bit = if yes then 0 else bit
 rendered: String -> U64 -> String
 rendered source line = render-source-diagnostics (string-to-bytes source) [Diagnostic "bootstrap.check" (Span 0 0 line 9) "broken"]
+named-cases: Bool
+named-cases =
+  let src = string-to-bytes "first\n-- source: nested/Real.cinch\nlast\n"
+      row = \line -> Diagnostic "check" (Span 0 0 line 4) "mismatch (in argument 2)"
+      report = render-source-diagnostics-at "Main.cinch" src [row 1, row 3, row 0]
+  in same report "check:1:4: mismatch (in argument 2) (in Main.cinch:1:4)\ncheck:3:4: mismatch (in argument 2) (in nested/Real.cinch:1:4)\ncheck:0:4: mismatch (in argument 2)\n"
+
 original-cases: Int
 original-cases =
   let a = check (same (rendered "module Main where\n  main = 0\n" 2) "bootstrap.check:2:9: broken\n") 1 in
@@ -32,4 +39,4 @@ main: [IO] Int
 main = do
   large <- render-file "large-bundle" 20004 "bootstrap.check:20004:9: broken (in Étape.cinch:2:9)\n"
   invalid <- render-file "invalid-utf8" 3 "bootstrap.check:3:9: broken\n"
-  if invalid == 0 then original-cases + large * 128 else 255
+  if invalid == 0 && named-cases then original-cases + large * 128 else 255

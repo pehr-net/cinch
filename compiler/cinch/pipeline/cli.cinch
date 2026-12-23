@@ -32,7 +32,7 @@ import cinch/inputs (InterfaceInputs, read-client-interfaces, embedded-library-h
 import cinch/contracts (interface-headers, interface-fixity-headers)
 import cinch/resolve (ResolutionCache, empty-resolution-cache, prepare-admitted-resolution-with, resolve-program, resolve-program-with, prepare-admitted-resolution, resolve-overlay-with, unshadowed-interfaces)
 import cinch/stage (expand-stages-with-report, explain-expansion-errors)
-import cinch/report (Diagnostic, render-diagnostics, render-source-diagnostics)
+import cinch/report (Diagnostic, render-diagnostics, render-source-diagnostics, render-source-diagnostics-at)
 import cinch/export (export-interfaces-aliased, export-interfaces-aliased-hashed, interface-hash, build-generated-manifest-hashed, attach-specialization-sites, checked-primitive-rows, checked-temporal-rows, checked-proof-cache-entries)
 import cinch/interface (sha256-hex)
 import cinch/target-literals (target-literal-errors)
@@ -754,7 +754,7 @@ target-and-meta-view-io: String -> TargetProfile -> Bytes -> Program -> [IO] Res
 target-and-meta-view-io source profile src program = case target-view-program profile program of
   Err message -> Err message
   Ok raw-view -> case expand-meta-io source raw-view of
-    Err errors -> Err (render-source-diagnostics src errors)
+    Err errors -> Err (render-source-diagnostics-at source src errors)
     Ok view -> Ok view
 
 emit-object-client-using-tuned: CompileTuning -> Bool -> Bool -> Bool -> TargetProfile -> PipelineMode -> Bool -> List LoadedInterface -> RuntimeObject -> (String -> Bytes -> ParseOutcome Program) -> (Bytes -> Program -> Result String CheckedProgram) -> String -> Path -> [IO] Int
@@ -786,7 +786,7 @@ checked-object-bytes-with-snapshots snapshots profile parse check source src = c
     Err message -> Err (message, pipeline-check-refused)
     Ok raw-view -> case (if has-meta-work raw-view then run-meta-program raw-view snapshots else (raw-view, [], [])) of
       (view, notes, meta-errs) -> case meta-errs of
-        _ : _ -> Err (render-source-diagnostics src meta-errs, pipeline-check-refused)
+        _ : _ -> Err (render-source-diagnostics-at source src meta-errs, pipeline-check-refused)
         [] -> case check src view of
           Err message -> Err (message, pipeline-check-refused)
           Ok checked -> Ok (view, checked)
@@ -1064,7 +1064,7 @@ emit-source-interfaces-bytes-tuned tuning profile interfaces source src prefix =
         Ok (remaining, effective, replaced) -> case (remaining.modules, replaced) of
           ([], first : rest) -> write-interface-output prefix (Ok replaced)
           other -> case checked-source-tuned tuning profile remaining effective of
-            Err errors -> write-failure prefix (render-source-diagnostics src errors) pipeline-check-refused
+            Err errors -> write-failure prefix (render-source-diagnostics-at source src errors) pipeline-check-refused
             Ok checked -> case export-interfaces-aliased checked effective src of
               Err message -> write-interface-output prefix (Err message)
               Ok rows -> write-interface-output prefix (Ok (replaced <> rows)))
@@ -1113,7 +1113,7 @@ after-parse-tuned tuning inlining reclaim profile mode name src outcome ir exe r
   Failed bundle -> write-failure ir (render-bundle bundle) pipeline-parse-failed
   Parsed prog [] -> case target-and-meta-view-io name profile src prog of
     Err message -> write-failure ir message pipeline-check-refused
-    Ok view -> after-resolve-tuned tuning profile inlining reclaim mode src view ir exe report
+    Ok view -> after-resolve-tuned tuning profile inlining reclaim mode name src view ir exe report
   Parsed prog recoverable -> write-failure ir (render-bundle (Bundle name src recoverable)) pipeline-parse-failed
 
 decl-is-stage-or-macro: Decl -> Bool
@@ -1189,17 +1189,17 @@ checks-only mode = case mode of
 -- admitted interface of the same name.
 after-check-artifacts-tuned: CompileTuning -> TargetProfile -> Bool -> Bool -> PipelineMode -> String -> Bytes -> List LoadedInterface -> List (String, Json) -> Result (List Diagnostic) CheckedProgram -> Path -> Path -> Path -> [IO] Int
 after-check-artifacts-tuned tuning profile inlining reclaim mode name src interfaces replaced result ir exe report = case (mode, result) of
-  (InterfacesOnly, other) -> after-check-tuned tuning profile inlining reclaim mode src result ir exe report
-  (ObjectOnly, other) -> after-check-tuned tuning profile inlining reclaim mode src result ir exe report
-  (IrOnly, other) -> after-check-tuned tuning profile inlining reclaim mode src result ir exe report
-  (TypesOnly, other) -> after-check-tuned tuning profile inlining reclaim mode src result ir exe report
-  (BodiesOnly, other) -> after-check-tuned tuning profile inlining reclaim mode src result ir exe report
-  (EmitCore, other) -> after-check-tuned tuning profile inlining reclaim mode src result ir exe report
-  (EmitCoreAt _, other) -> after-check-tuned tuning profile inlining reclaim mode src result ir exe report
-  (other, Err found) -> after-check-tuned tuning profile inlining reclaim mode src result ir exe report
+  (InterfacesOnly, other) -> after-check-tuned tuning profile inlining reclaim mode name src result ir exe report
+  (ObjectOnly, other) -> after-check-tuned tuning profile inlining reclaim mode name src result ir exe report
+  (IrOnly, other) -> after-check-tuned tuning profile inlining reclaim mode name src result ir exe report
+  (TypesOnly, other) -> after-check-tuned tuning profile inlining reclaim mode name src result ir exe report
+  (BodiesOnly, other) -> after-check-tuned tuning profile inlining reclaim mode name src result ir exe report
+  (EmitCore, other) -> after-check-tuned tuning profile inlining reclaim mode name src result ir exe report
+  (EmitCoreAt _, other) -> after-check-tuned tuning profile inlining reclaim mode name src result ir exe report
+  (other, Err found) -> after-check-tuned tuning profile inlining reclaim mode name src result ir exe report
   (other, Ok checked) -> let admitted = unshadowed-interfaces (checked.surface.modules) interfaces in
     case serialize-exported-hashed checked profile (path-stem (path-from-string name)) admitted (map object-package-row replaced) (export-interfaces-aliased-hashed checked admitted src) of
-      done -> after-check-tuned tuning profile inlining reclaim mode src result ir exe report
+      done -> after-check-tuned tuning profile inlining reclaim mode name src result ir exe report
 
 -- The artifact set is best effort: the frontend's own refusal codes stay
 -- the ones a caller reads, and an interface the checker admits but cannot
@@ -1368,8 +1368,8 @@ emit-target-program-tuned: CompileTuning -> TargetProfile -> Bool -> Bool -> Boo
 emit-target-program-tuned tuning profile inlining debug reclaim checked provider =
   emit-runtime-program-for-profile-tuned tuning profile inlining debug reclaim checked provider
 
-after-resolve-tuned: CompileTuning -> TargetProfile -> Bool -> Bool -> PipelineMode -> Bytes -> Program -> Path -> Path -> Path -> [IO] Int
-after-resolve-tuned tuning profile inlining reclaim mode src prog ir exe report = after-check-tuned tuning profile inlining reclaim mode src (check-source-phase-tuned tuning profile [] resolve-program prog) ir exe report
+after-resolve-tuned: CompileTuning -> TargetProfile -> Bool -> Bool -> PipelineMode -> String -> Bytes -> Program -> Path -> Path -> Path -> [IO] Int
+after-resolve-tuned tuning profile inlining reclaim mode name src prog ir exe report = after-check-tuned tuning profile inlining reclaim mode name src (check-source-phase-tuned tuning profile [] resolve-program prog) ir exe report
 
 -- The dense body artifact: every checked definition, each with its own
 -- type side table. A consumer decodes one definition at a time.
@@ -1383,7 +1383,7 @@ finish-check ir = case fs-write (refusal-path ir) (string-to-bytes "") of
   Ok written -> pipeline-ok
   Err e -> pipeline-write-failed
 
-after-check-tuned: CompileTuning -> TargetProfile -> Bool -> Bool -> PipelineMode -> Bytes -> Result (List Diagnostic) CheckedProgram -> Path -> Path -> Path -> [IO] Int
+after-check-tuned: CompileTuning -> TargetProfile -> Bool -> Bool -> PipelineMode -> String -> Bytes -> Result (List Diagnostic) CheckedProgram -> Path -> Path -> Path -> [IO] Int
 core-unit-readable: String -> String
 core-unit-readable s = case export-global s of
   Ok clean -> clean
@@ -1436,7 +1436,7 @@ emit-core-summary stage profile src prog =
       classes = (elaboration-class-context elab).classes
   in render-core-text "Main" stage profile.triple src classes (elaboration-instances elab) (elaboration-core elab)
 
-after-check-tuned tuning profile inlining reclaim mode src result ir exe report = case result of
+after-check-tuned tuning profile inlining reclaim mode name src result ir exe report = case result of
   Ok prog ->
     case emit-redundant-diverges-warnings (elaboration-redundant-diverges (prog.elaboration)) of
       _ -> case emit-redundant-pattern-warnings (elaboration-redundant-patterns (prog.elaboration)) of
@@ -1458,7 +1458,7 @@ after-check-tuned tuning profile inlining reclaim mode src result ir exe report 
           IrOnly -> write-runtime-module ir (emit-target-program-tuned tuning profile inlining False reclaim prog None)
           EmitOnly -> write-runtime-module ir (emit-target-program-tuned tuning profile inlining False reclaim prog None)
           other -> after-emit mode (emit-checked-diagnostics prog) prog ir exe report)
-  Err found -> write-failure ir (render-source-diagnostics src found) pipeline-check-refused
+  Err found -> write-failure ir (render-source-diagnostics-at name src found) pipeline-check-refused
 
 after-emit: PipelineMode -> List Diagnostic -> CheckedProgram -> Path -> Path -> Path -> [IO] Int
 after-emit mode found prog ir exe report = case found of
@@ -1525,7 +1525,7 @@ compile-project-object-ir-tuned tuning inlining reclaim selection manifest objec
                 Ok raw-view ->
                   let (view, _, meta-errs) = if has-meta-work raw-view then run-meta-program raw-view hash-map-empty else (raw-view, [], [])
                   in case meta-errs of
-                    _ : _ -> write-failure ir (render-source-diagnostics src meta-errs) pipeline-check-refused
+                    _ : _ -> write-failure ir (render-source-diagnostics-at source src meta-errs) pipeline-check-refused
                     [] -> case check-object-client-tuned tuning profile src view checked of
                       Err msg -> write-failure ir msg pipeline-check-refused
                       Ok prog -> do
@@ -1571,7 +1571,7 @@ compile-source-lss-stats-tuned tuning inlining reclaim selection source ir = cas
         [] -> case target-and-meta-view-io source profile src prog of
           Err message -> write-failure ir message pipeline-check-refused
           Ok view -> case check-source-phase-tuned tuning profile [] resolve-program view of
-            Err found -> write-failure ir (render-source-diagnostics src found) pipeline-check-refused
+            Err found -> write-failure ir (render-source-diagnostics-at source src found) pipeline-check-refused
             Ok checked -> write-runtime-module-with-stats ir (emit-runtime-program-for-profile-tuned-with-stats tuning profile (effective-inlining tuning inlining) False reclaim checked None)
 
 write-runtime-module: Path -> Result (List Diagnostic) String -> [IO] Int
