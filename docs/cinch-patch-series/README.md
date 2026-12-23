@@ -11,7 +11,7 @@ refuse the same programs. Provable code that is slower is not a win.
 
 **Numbers.** A number names one change across the whole effort. A revision of a patch is a
 different patch and takes its own number; a documentation branch keeps its `d`, numbered from
-the same sequence. The next free number is 0036.
+the same sequence. The next free number is 0037.
 
 **Branches.** `pr/NNNN` are ours; `codex/NNNN` are a review agent's revisions, each naming the
 branch it revises. A revision we accept becomes a `pr/` branch under its own number.
@@ -25,6 +25,7 @@ Upstream `main` is `e5cec2255`.
 | `pr/0014` | the seed proves a false I64 bound | posted, [iand675/cinch#351](https://github.com/iand675/cinch/pull/351), no review yet |
 | `pr/0015` | a Stage 3 use-after-free: a `%1` value reused in place without a known count | ready; passed upstream's own integration train (dry run) on x86-64 and AArch64 Linux; macOS pending a runner |
 | `pr/0016` | Debian packaging of Stage 3 | held |
+| `pr/0036` | a library with exports and no `main` enables reclamation when loaded, as the seed's programs do | ready on chatg; the upstream test is the open question |
 | `pr/0001` to `pr/0013` | diagnostics, proofs, linking, speed | unposted; under review |
 | `pr/d0002` to `pr/d0010` | reference and tutorial corrections | unposted; under review |
 | `codex/0017` to `codex/d0035` | revisions of the above | pushed for review |

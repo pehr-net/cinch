@@ -76,11 +76,8 @@ Two ways remain:
   loader, the Rust crate, PostgreSQL, anyone linking the static archive) must call it before
   anything else, and one that forgets runs without reclaiming memory, silently, with right
   answers.
-- **The compiler emits it.** When a program has exports and no `main`, Stage 3 puts the call
-  in `llvm.global_ctors` itself, which is what the runtime's documentation already describes.
-  A small Patch Series candidate; with it, `library-init.ll` goes and the driver writes no
-  code of its own at all.
+- **The compiler emits it** (now `pr/0036`, built and checked on chatg; the driver links its own constructor only when the compiler has not).
 
-Until then, the driver's IR file does the compiler's job, and it is the whole of it: checked
+On upstream Stage 3, without 0036, the driver's IR file does the compiler's job: checked
 on chatg with `stage3.py routes` and `package` passing and the built library's `.init_array`
 holding `cinch_reclaim_enable`.
