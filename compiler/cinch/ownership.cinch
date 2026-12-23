@@ -1575,10 +1575,11 @@ constructor-needs-storage term = case term of
 
 -- | True when `term` always evaluates to a freshly-allocated, uniquely-owned
 -- heap block (`rc == 1`, never a static nullary block or shared alias).
+-- Judged from the term alone: a value of a `%1` type is not unique at run
+-- time when the caller retained it across the call that passed it.
 term-is-unique-alloc: HashMap String Bool -> List Nat -> CoreTerm -> Bool
 term-is-unique-alloc ret-uniq uniq-locals term =
-  if type-is-non-nullary-unique-in ret-uniq (core-type term) then True
-  else case term of
+  case term of
   CLocal sp ty id name actuals -> elem id uniq-locals
   CForget sp ty inner -> term-is-unique-alloc ret-uniq uniq-locals inner
   CCast sp ty inner -> term-is-unique-alloc ret-uniq uniq-locals inner
