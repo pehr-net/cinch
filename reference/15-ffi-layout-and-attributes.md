@@ -158,6 +158,41 @@ Pass compiled C, C++, or Rust objects and archives with `--native-object` (repea
 - `cinch emit-object lib.cinch -o libfoo.o` emits a native object plus its `.abi.json` manifest.
 - `cinch cxx <bindings.json> --out-dir <dir>` and `cinch cxx build ...` generate C++17 bindings and build native C++ exports or Godot GDExtensions.
 
+## Calling Rust on Linux
+
+A Rust `cdylib` exposes a C interface and keeps the library's Rust runtime separate from the one linked into the Cinch executable. This can help if linking a Rust static archive reports duplicate allocator symbols.
+
+Save the following function in `answer.rs`.
+
+```rust
+#[unsafe(no_mangle)]
+pub extern "C" fn add_one(x: i64) -> i64 {
+    x.wrapping_add(1)
+}
+```
+
+Call the exported symbol from `main.cinch`.
+
+<!-- cinch:check -->
+```cinch
+import data/machine
+
+foreign import ccall "add_one" add-one: I64 -> [Foreign Lib] I64
+
+main: [Foreign Lib] Int
+main = if eq-i64 (add-one 41) 42 then 0 else 1
+```
+
+Run these commands in the directory containing both files. The shared library records its name at link time. The final command gives the loader its directory for this run.
+
+```sh
+rustc --edition=2021 --crate-type=cdylib -C link-arg=-Wl,-soname,libanswer.so answer.rs -o libanswer.so
+cinch build main.cinch --native-object ./libanswer.so -o demo
+LD_LIBRARY_PATH="$PWD${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./demo
+```
+
+The program exits with status 0 when the Rust function returns 42.
+
 Package-level native link inputs (such as `link` and `pkg-config`) live in [Chapter 01](01-using-the-compiler.md#output-linking-and-optimization) and [Chapter 29](29-package-management.md). Unresolved `foreign import` symbols fail at link time when `clang` links the binary:
 
 ```text
