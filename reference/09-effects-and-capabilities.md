@@ -191,6 +191,10 @@ Effect labels may carry a region-like identity `r` that ties operations to a spe
 
 Effect labels such as `[IO r]` carry their lexical runtime evidence directly. Host boundaries (`main` and `foreign export ccall`) introduce root runtime authority automatically, while pure capability factories constrain `Runtime r =>`.
 
+For an entry point that works with both the seed and self-hosted compilers, return `Int` and use a closed row of host effects. A pure entry can have type `Int`. An effectful entry can be a computation such as `[IO r] Int` or a function such as `Unit -> [IO r] Int`. The seed permits at most one root host region and rejects constraints and open effect rows at this boundary.
+
+For a foreign call with effect `[Foreign Lib]`, `main: [Foreign Lib] Int` suffices. To include IO, write `main: [Foreign Lib, IO] Int` or `main: [IO, Foreign Lib] Int`. The seed rejects `[IO r, Foreign Lib] Int` in this example even if the labels are reversed.
+
 ## Constraints (`=>`), `with`, and `@{...}`
 
 Type-class and capability constraints use Haskell-style `C => T` (or `(C1, C2) => T`) syntax. Binder names are optional: omit them when only the constraint is needed (`Read Config => Int`), or name them (`(cfg: Read Config) => Int`) when forwarding or overriding explicitly.
