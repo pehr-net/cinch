@@ -8,7 +8,9 @@ the upstream project's own test suite or conformance files, then speed.
 **What qualifies.** The Rust crate and the Python package must be two independent
 implementations: a pure-Python or C or C++ package on PyPI, and a Rust crate on crates.io. A
 pair where one side wraps the other's code, or both wrap one C library, measures one
-implementation twice and is left out. [candidates.md](candidates.md) ranks the libraries that
+implementation twice and is left out. So is a library Cinch already has: its standard library
+was written in Cinch, not bound to C, and covers regex, TOML, XML, JSON, HTTP and the common
+codecs and hashes. [candidates.md](candidates.md) ranks the libraries that
 qualify, and lists the ones that do not, with the reason.
 
 ## The ports
