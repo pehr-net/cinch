@@ -17,6 +17,12 @@ The design, and where compiler support would go (an opt-in Stage 3 `--route` opt
 build staying the default), is in
 [cinch-arrow's docs/cross-language.md](https://github.com/pehr-net/cinch-arrow/blob/main/docs/cross-language.md).
 
+## Candidate projects
+
+[candidates.md](candidates.md) sets out six: using Cinch in PostgreSQL, in a PyPI build, in a
+Cargo crate and in a Debian package, and calling a Python module and a Rust library from Cinch,
+with what shipping such a program takes as a Debian package and in other formats.
+
 ## Where it stands, 2026-12-23
 
 Working, each checked on our VMs:
