@@ -1,0 +1,9 @@
+-- expect: run 0
+-- Check the wasm32 immediate boundary, the former cutoff and I64_MAX.
+same: I64 -> Nat -> Bool
+same x n = if 0 <= x then nat-from-i64 x == n else False
+
+main: Int
+main =
+  if same 0 0 && same 2147483647 2147483647 && same 2147483648 2147483648 && same 4611686018427387903 4611686018427387903 && same 4611686018427387904 4611686018427387904 && same 9223372036854775807 9223372036854775807
+  then 0 else 1

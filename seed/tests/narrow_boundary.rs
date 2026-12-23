@@ -292,3 +292,22 @@ fn a_csize_position_narrows_only_where_the_pointer_is_smaller() {
     );
     assert!(!native.contains(boxed), "2^31 is a native immediate:\n{native}");
 }
+
+/// The fast path compares the input as unsigned with the largest tagged
+/// Nat on the selected target. Large and negative operands use the runtime.
+#[test]
+fn nat_from_i64_uses_the_target_word_size() {
+    let source = common::cinch_corpus::source("narrow_boundary", "nat_from_i64_uses_the_target_word_size");
+    let profile = TargetProfile::native();
+    let ir = common::source_frontend::emit_ir(source).expect("emit conversion IR");
+    if common::external_frontend::configured().unwrap().is_some() {
+        let worker = ir.split("define ").find(|body| {
+            body.lines().next().is_some_and(|line| line.contains("cinch.typed.cinch.runtime.natFromI64"))
+        }).expect("Stage 3 conversion worker").split("\n}").next().unwrap();
+        let max = (1u64 << (profile.word_size - 1)) - 1;
+        assert!(worker.contains(&format!("icmp ugt i64 %arg0, {max}")), "{worker}");
+        assert!(worker.contains("call i64 @cinch_nat_from_i64("), "{worker}");
+    } else {
+        assert!(ir.contains("@cinch_nat_from_i64("), "seed Nat conversion");
+    }
+}

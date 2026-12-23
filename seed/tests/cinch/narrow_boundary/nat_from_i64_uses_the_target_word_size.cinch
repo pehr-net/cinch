@@ -1,0 +1,8 @@
+-- expect: run 0
+-- Define the worker in this module so both targets emit its body.
+foreign import ccall "cinch.prim.eqI64" equal: I64 -> I64 -> Bool
+foreign import ccall "cinch.runtime.natFromI64" convert: (0 <= x) => (x: I64) -> { n: Nat | n == x }
+foreign import ccall "cinch.runtime.natToI64" back: (n <= 9223372036854775807) => (n: Nat) -> { x: I64 | x == n }
+
+main: Int
+main = if equal (back (convert 2147483648)) 2147483648 then 0 else 1

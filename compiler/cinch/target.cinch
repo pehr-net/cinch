@@ -45,7 +45,7 @@ import algebra/semigroup
 
 export TargetProfile (..), selectable-profile, requested-profile, configured-profile, configure-platform, selection-arch
 export profile-with-prim-verify, profile-with-jpl, profile-with-proof-cache, profile-with-replay-only, profile-with-deny-todo, valid-prim-verify-mode
-export supported-targets, profile-of-triple, host-profile, target-profile
+export supported-targets, arch-word-size, profile-of-triple, host-profile, target-profile
 export target-triple-of, unsupported-target, target-ir-header
 export WhenAtom (..), Eq_WhenAtom, Show_WhenAtom
 export lower-atom, atom-holds, atom-render, atom-actual, atoms-contradict

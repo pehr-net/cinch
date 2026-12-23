@@ -31,7 +31,7 @@ import text/lex/token (Span)
 import data/array
 import cinch/ownership (pattern-binds-id, term-uses-id, terms-use-id, type-is-non-nullary-unique-in)
 import cinch/document
-import cinch/target (isa-capability-bit)
+import cinch/target (arch-word-size, isa-capability-bit)
 import data/hash-map (HashMap, hash-map-empty, hash-map-insert, hash-map-lookup)
 import cinch/runtime-ir/plan (BindingIndex, CallableBindings, ForeignBindings, NoInline, ProgramInfo, RuntimeContext, Writer, active-niche-layout, arg-word-classes, argument-words, arguments, arity, base, call, cat, class-bindings, constructor, data-declaration, decision-word-type, dictionary-name, display-global-name, empty-queue, entry, ev-in-ev-function, ev-label-key, ev-string-hash, foreign-type-equal, fresh, head, imm-word-bound, insn-parts, insn2, insn3, insn4, insn5, insn6, join, line, line-label, local, named, program-arch, program-returns-unique, program-wasm32, record-imm-bound, refuse, row-guarded, runtime-source-call, runtime-source-set-trace, runtime-source-word-call, scheme-supported, source-scheme-classes, symbol, type-arg-list, uniform-owner, val-class-align, val-class-size, value-llvm, value-llvms, wide-type, word-class, word-type, worker-definition, writer-program, ev-runtime-label-hash)
 import cinch/runtime-ir/llvm (all-i64-llvms, apply-ret-needs-sret, builtin-classes, class-vector, constant-word, constructor-context, count-line-class-obj, count-op, data-descriptor, description-escaped, description-field, descriptor-symbol, same-block-shape, external-shape, gep-i64-slot, is-single-ctor-data, load-word, machine-integer-builtin, nat-arithmetic-builtin, nat-runtime-extern, niche-pow2, niche-word-literal, program-callable-bindings, regular-constructor, request-data, runtime-source-count, same-classes, shape-description, store-fields, string-bytes, term-uses, typed-words, val-code, with-descriptor, word-codes)
@@ -40,7 +40,7 @@ export ImportedBinary, ImportedConstant, ImportedLocal, ImportedNot, ImportedOpe
 export array-head-class, bool-at-slot, borrowed-local-word, builtin-arguments, builtin-borrow-mask, builtin-known, builtin-result-class, builtin-result-llvm, builtin-saved-tys, call-spine, case-scrutinee-only, clause-pattern-irrefutable, collect-string-arms, collect-tag-groups, compare-typed, compare-word, constructor-call-context, count-line
 export count-line-class, deferred-constructor, deferred-let, deferred-value, drop-bools, drop-if, drop-locals, drop-terms, emit-bubble-walk, emit-niche-encode, emit-niche-pack, emit-stack-borrow-mut, emit-yield-guard, erased-constructor-call, ev-label-hash, external-prim-isa-mask, extract-option-alts, fast-bytes-builtin
 export field-words, flat-field-types, foreign-abi-coherent, foreign-argument-types, foreign-c-parameter-types-for, foreign-c-result, foreign-c-type-for, foreign-marshal, foreign-marshal-one, foreign-null-message, foreign-symbol-plans, free-reuse-token, fval-field-ids, given-borrow-drops, imported-total-body, in-loop-locals, inline-abi-agrees, inline-arithmetic
-export inline-body-shape, inline-bytes-eq, inline-fused-num-cmp, inline-immediates-width-cond, inline-int-divrem, inline-known-binary-op, inline-known-unary, inline-known-unary-op, inline-linear, inline-nat-divrem, inline-nat-sub, inline-operation, inline-ordering, inline-runtime, inline-sort, inline-sorts, inline-string-cmp, is-bare-value-local
+export inline-nat-from-i64, inline-body-shape, inline-bytes-eq, inline-fused-num-cmp, inline-immediates-width-cond, inline-int-divrem, inline-known-binary-op, inline-known-unary, inline-known-unary-op, inline-linear, inline-nat-divrem, inline-nat-sub, inline-operation, inline-ordering, inline-runtime, inline-sort, inline-sorts, inline-string-cmp, is-bare-value-local
 export is-immortal-borrow-arg, is-int-const, is-local-id, is-string-type, isa-mask-covers, knot-local, knot-pointer, knot-read, local-isa-scope, lookup-hints, matching-reuse-ctor, mvar-argument-classes, mvar-monomorphic, name-listed, nat-to-hex, native-classes, pad-word-args, primitive-immediate-arguments
 export program-imported-borrows, reader-run-action, reader-unbox, request-layout, request-tuple-shape, reset-partition-fields, resolve-array-op, resolve-foreign-target, runtime-source-let, single-direct-move-slot, split-atomic-args, stamp-reuse-header, store-reuse-words, switch-join, symbol-for-dictionary, tag-group-switch-entries, take-bools, take-terms
 export term-fields, term-has-val-auto-mut, term-types, typed-arguments, typed-call, typed-call-kind, typed-values, unwrap-let-var, val-refusal, wide-refusal, writer-capture-list-deep-unique, writer-type-is-deep-unique, writer-type-is-non-nullary-unique, apply-one-returning, emit-using-close, typed-self-tail-call
@@ -894,17 +894,19 @@ inline-string-byte-length w ty s drop-s =
         let (w4, nat-word) = fresh w3 "%v" in
         let w5 = (insn5 (insn5 w4 "  " shifted " = shl i64 " n ", 1") "  " nat-word " = or i64 " shifted ", 1") in
         (drop-if drop-s ty s w5, nat-word)
--- Non-negative `I64` (`0 <= x <= 2^63 - 1`) always fits in an immediate
--- `Nat` word `(x << 1) | 1`. Negative values fall back to `@cinch_nat_from_i64`.
+-- Nat reserves one tag bit in a target-sized word. The unsigned comparison
+-- also sends negative inputs to the runtime.
 inline-nat-from-i64: Writer -> String -> (Writer, String)
 inline-nat-from-i64 w operand =
   let (one, fast) = fresh w "immediate" in
-  let (two, slow) = fresh one "neg" in
+  let (two, slow) = fresh one "boxed" in
   let (three, joined) = fresh two "natfromi64" in
-  let (four, is-neg) = fresh three "%v" in
+  let narrow = arch-word-size (program-arch (writer-program w)) == 32
+      limit = if narrow then ", 2147483647" else ", 9223372036854775807" in
+  let (four, needs-runtime) = fresh three "%v" in
   let (five, shifted) = fresh four "%v" in
   let (six, quick) = fresh five "%v" in
-  let tested = (line-label (insn2 (insn5 (insn5 (line-label (insn-parts (insn5 six "  " is-neg " = icmp slt i64 " operand ", 0") ["  br i1 ", is-neg, ", label %", slow, ", label %", fast, ", !prof !7"]) fast) "  " shifted " = shl i64 " operand ", 1") "  " quick " = or i64 " shifted ", 1") "  br label %" joined) slow) in
+  let tested = (line-label (insn2 (insn5 (insn5 (line-label (insn-parts (insn5 six "  " needs-runtime " = icmp ugt i64 " operand limit) ["  br i1 ", needs-runtime, ", label %", slow, ", label %", fast, ", !prof !7"]) fast) "  " shifted " = shl i64 " operand ", 1") "  " quick " = or i64 " shifted ", 1") "  br label %" joined) slow) in
   case call-cold tested "@cinch_nat_from_i64" [operand] of
     (called, general) ->
       let w1 = insn2 called "  br label %" joined in
