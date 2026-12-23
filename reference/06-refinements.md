@@ -231,6 +231,23 @@ main = case safe-div 8 2 of
   None -> 2
 ```
 
+When a field occurs in both a guard and a precondition, try binding it once. In this example the checker cannot establish `0 <= a.len` for `if 0 <= a.len then nat-from-i64 a.len else 0`. Giving the projection a local name lets the call use the branch fact about `n`.
+
+<!-- cinch:run exit=0 -->
+```cinch
+import data/core
+import data/machine
+import data/nat
+
+data Span = { len: I64 }
+
+size: Span -> Nat
+size a = let n = a.len in if 0 <= n then nat-from-i64 n else 0
+
+main: Int
+main = if size (Span { len = 3 }) == 3 then 0 else 1
+```
+
 # Control-flow facts
 
 Ordinary branching expressions automatically introduce facts into their branches without allocating `Dec` or naming witnesses. Because `if c then a else b` elaborates to `case c of True -> a; False -> b`, the `True` branch gains `c` and the `False` branch gains its negation. All four patterns below discharge the `NonZero` requirement of `/`:
