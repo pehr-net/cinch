@@ -17,6 +17,12 @@ The design, and where compiler support would go (an opt-in Stage 3 `--route` opt
 build staying the default), is in
 [cinch-arrow's docs/cross-language.md](https://github.com/pehr-net/cinch-arrow/blob/main/docs/cross-language.md).
 
+## The aim: beyond C
+
+Cinch's own interface to other code is C's. Ours is Python's and Rust's: name a package and get its
+API, documented, with how each function is called from Cinch, and no C source or C compiler in
+the bindings layer. [beyond-c.md](beyond-c.md) sets out how, and what C is left.
+
 ## Candidate projects
 
 [candidates.md](candidates.md) sets out six: using Cinch in PostgreSQL, in a PyPI build, in a
