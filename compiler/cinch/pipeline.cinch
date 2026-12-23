@@ -40,7 +40,7 @@ import effect/clock (clock-monotonic-ns)
 import effect/process (process-run, command)
 import cinch/document
 import data/bytes (bytes-compare, bytes-len)
-import data/hash-map (HashMap, hash-map-empty, hash-map-insert, hash-map-lookup)
+import data/hash-map (HashMap, hash-map-empty, hash-map-insert, hash-map-lookup, hash-map-size)
 import data/list (map, reverse, all, any, filter, zip, filter-map, lookup, foldl)
 import data/option (from-option)
 import data/int (int-from-i64)
@@ -366,17 +366,36 @@ add-object-interfaces rows hashes old = case rows of
     case hash-map-lookup name hashes of
       Some actual -> if actual == hash then add-object-interfaces rest hashes old else Err "object source disagrees with an admitted interface identity"
       None -> add-object-interfaces rest (hash-map-insert name hash hashes) (JArr (object-interface-row name hash doc) old)
+data UnitIndexError
+  | UnitAlreadyProvided: String -> UnitIndexError
+  | UnitEmittedTwice: String -> Json -> Json -> UnitIndexError
+  | MissingUnitSymbol: Nat -> UnitIndexError
+  | MalformedUnitList: UnitIndexError
+
 -- The admitted provider already indexes its physical symbols. Index only
 -- the generated units and share that map with conditional method lookup.
-index-object-output-units: Json -> RuntimeObject -> HashMap String Json -> Option (HashMap String Json)
+index-object-output-units: Json -> RuntimeObject -> HashMap String Json -> Result UnitIndexError (HashMap String Json)
 index-object-output-units rows provider indexed = case rows of
   JArr row rest -> (case object-field "symbol" row of
-    JStr name | not (object-has-unit-symbol name provider) -> (case hash-map-lookup name indexed of
-      Some prior -> None
-      None -> index-object-output-units rest provider (hash-map-insert name row indexed))
-    other -> None)
-  JArrEnd -> Some indexed
-  other -> None
+    JStr name | name /= "" -> if object-has-unit-symbol name provider then Err (UnitAlreadyProvided name)
+      else (case hash-map-lookup name indexed of
+        Some prior -> Err (UnitEmittedTwice name prior row)
+        None -> index-object-output-units rest provider (hash-map-insert name row indexed))
+    other -> Err (MissingUnitSymbol (hash-map-size indexed + 1)))
+  JArrEnd -> Ok indexed
+  other -> Err MalformedUnitList
+
+unit-index-message: UnitIndexError -> String
+unit-index-message failure = case failure of
+  UnitAlreadyProvided name -> "generated unit " <> name <> " is already provided by the library object"
+  UnitEmittedTwice name prior row ->
+    let detail = case (object-field "closure_entry" prior, object-field "closure_entry" row) of
+          (JStr a, JStr b) | a /= b -> " (closure entries " <> a <> " and " <> b <> ")"
+          other -> ""
+    in "unit " <> name <> " is emitted twice" <> detail
+  MissingUnitSymbol position -> "generated unit " <> nat-to-string position <> " has no symbol"
+  MalformedUnitList -> "the generated unit list is not an array"
+
 object-merge-fields: Json -> Json -> Json
 object-merge-fields newer older = case newer of
   JObj key value rest -> object-merge-fields rest (object-set key value older)
@@ -566,8 +585,8 @@ emit-served-library-object-tuned tuning profile inlining requested view recheck 
               if (case object-field "unpublished_dictionaries" facts of JBool True -> True; other -> False) then
                 write-failure ir "bootstrap.object: reached source dictionaries require physical factory and method metadata" pipeline-emit-refused
               else case index-object-output-units units provider hash-map-empty of
-                None -> write-failure ir "bootstrap.object: source and provider symbols collide" pipeline-emit-refused
-                Some indexed -> case object-conditional-methods exported indexed JObjEnd of
+                Err failure -> write-failure ir ("bootstrap.object: " <> unit-index-message failure) pipeline-emit-refused
+                Ok indexed -> case object-conditional-methods exported indexed JObjEnd of
                   Err message -> write-failure ir ("bootstrap.object: " <> message) pipeline-emit-refused
                   Ok rows -> case fs-write ir (string-to-bytes text) of
                     Err _ -> pipeline-write-failed
@@ -594,8 +613,8 @@ prepare-library-object-tuned-with-view tuning profile inlining requested view re
           else write-failure ir (render-diagnostics errors) pipeline-emit-refused
         Ok (text, units, facts) -> if (case object-field "unpublished_dictionaries" facts of JBool True -> True; other -> False) then write-failure ir "bootstrap.object: reached source dictionaries require physical factory and method metadata" pipeline-emit-refused else
           case index-object-output-units units provider hash-map-empty of
-            None -> write-failure ir "bootstrap.object: source and provider symbols collide" pipeline-emit-refused
-            Some indexed -> case object-conditional-methods exported indexed JObjEnd of
+            Err failure -> write-failure ir ("bootstrap.object: " <> unit-index-message failure) pipeline-emit-refused
+            Ok indexed -> case object-conditional-methods exported indexed JObjEnd of
               Err message -> write-failure ir ("bootstrap.object: " <> message) pipeline-emit-refused
               Ok rows -> write-library-object profile document closure exported text units (object-set "dictionaries" (object-merge-fields rows (object-field "dictionaries" facts)) facts) provider-code ir object abi
 -- A module whose only refusals ask the library object for variants it
@@ -607,8 +626,8 @@ publish-with-root-requests: CompileTuning -> TargetProfile -> Bool -> CheckedPro
 publish-with-root-requests tuning profile inlining checked provider roots exported errors ir abi =
   case library-partial-facts tuning profile inlining checked (Some provider) roots of
     (units, facts) -> case index-object-output-units units provider hash-map-empty of
-      None -> write-failure ir "bootstrap.object: source and provider symbols collide" pipeline-emit-refused
-      Some indexed -> case object-conditional-methods exported indexed JObjEnd of
+      Err failure -> write-failure ir ("bootstrap.object: " <> unit-index-message failure) pipeline-emit-refused
+      Ok indexed -> case object-conditional-methods exported indexed JObjEnd of
         Err message -> write-failure ir ("bootstrap.object: " <> message) pipeline-emit-refused
         Ok rows -> case publish-library-package (map object-package-row exported) (JObj "facts" (object-set "dictionaries" (object-merge-fields rows (object-field "dictionaries" facts)) facts) (JObj "units" units JObjEnd)) ir abi of
           0 -> write-failure ir (render-diagnostics errors) pipeline-roots-requested
