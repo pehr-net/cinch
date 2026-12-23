@@ -758,7 +758,33 @@ parse-decl-recover-f fuel toks src fix =
     None -> case parse-decl (fuel - 1) toks src fix of
       POk d rest -> POk d rest
       PBad -> case recover-decl toks of
-        (sp, tail) -> POk (DUnmodeled sp (slice-src src sp)) tail
+        (sp, tail) -> case reserved-decl-head toks src of
+          Some (site, word) -> POk (DUnmodeled site ("`" <> word <> "` is a reserved keyword and cannot be used as a name")) tail
+          None -> POk (DUnmodeled sp (slice-src src sp)) tail
+
+-- Only inspect binding positions in the failed declaration's head. A
+-- keyword in a record field or a later declaration is unrelated.
+reserved-binder: List LToken -> Option (Span, String)
+reserved-binder toks = case toks of
+  t : sep : _ -> (case lt-token t of
+    TWord word | is-colon-t (lt-token sep) || is-punct-t (lt-token sep) "=" -> Some (sp-of t, word)
+    _ -> None)
+  _ -> None
+
+reserved-decl-head: List LToken -> Bytes -> Option (Span, String)
+reserved-decl-head toks src = case toks of
+  t : rest -> (case lt-token t of
+    TVar _ -> (case parse-pats rest src of
+      POk _ (next : more) -> (case (lt-token next, more) of
+        (TWord word, following : _) -> (case lt-token following of
+          TVar _ -> Some (sp-of next, word)
+          _ -> reserved-binder (next : more))
+        (TPunct eq, keyword : start : body) | eq == "=" && is-word-t (lt-token keyword) "let" && is-punct-t (lt-token start) "{" ->
+          reserved-binder body
+        _ -> None)
+      _ -> None)
+    _ -> reserved-binder toks)
+  _ -> None
 
 -- ------------------------------------------------------------------
 -- Declarations.

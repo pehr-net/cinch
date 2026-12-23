@@ -1,0 +1,8 @@
+-- expect: refuse "`own` is a reserved keyword and cannot be used as a name"
+import data/core
+
+f: Int -> Int -> Int
+f x own = x
+
+main: Int
+main = 0

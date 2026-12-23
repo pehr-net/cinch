@@ -1,0 +1,5 @@
+-- expect: refuse "`own` is a reserved keyword and cannot be used as a name"
+import data/core
+
+main: Int
+main = let own = 1 in own - 1

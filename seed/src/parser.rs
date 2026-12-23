@@ -761,6 +761,18 @@ fn with_machine_target(attrs: Vec<Attribute>, machine: &Name) -> Result<Vec<Attr
     Ok(out)
 }
 
+fn reserved_name_message(tok: &Tok) -> Option<String> {
+    let word = match tok {
+        Tok::VarId(_) | Tok::ConId(_) => return None,
+        Tok::Ccall => "ccall".into(),
+        Tok::Component => "component".into(),
+        Tok::Effect => "effect".into(),
+        Tok::TypeKw => "type".into(),
+        _ => token_as_ident_segment(tok)?,
+    };
+    Some(format!("`{word}` is a reserved keyword and cannot be used as a name"))
+}
+
 pub(crate) fn token_as_ident_segment(tok: &Tok) -> Option<String> {
     match tok {
         Tok::VarId(s) | Tok::ConId(s) => Some(s.clone()),
@@ -1438,8 +1450,21 @@ impl<'a> Parser<'a> {
         Ok(attrs)
     }
 
+    fn check_binding_head(&self) -> Result<()> {
+        // Layout may insert a virtual opening brace after e.g. "let".
+        let offset = if matches!(self.toks.get(self.pos + 1),
+            Some(Token { tok: Tok::LBrace, virtual_: true, .. })) { 2 } else { 1 };
+        if matches!(self.peek_tok_at(offset), Some(Tok::Colon | Tok::Equals)) {
+            if let Some(message) = reserved_name_message(self.peek_tok()) {
+                return Err(self.err(message));
+            }
+        }
+        Ok(())
+    }
+
     #[crate::grows_stack]
     fn parse_declaration(&mut self) -> Result<Decl> {
+        self.check_binding_head()?;
         if matches!(self.peek_tok(), Tok::Attr { .. })
             || (self.at(&Tok::Semicolon)
                 && self.peek().virtual_
@@ -2146,6 +2171,11 @@ impl<'a> Parser<'a> {
         while self.starts_atomic_pattern() {
             pats.push(self.parse_atomic_pattern()?);
         }
+        if matches!(self.peek_tok_at(1), Some(Tok::Equals | Tok::VarId(_))) {
+            if let Some(message) = reserved_name_message(self.peek_tok()) {
+                return Err(self.err(message));
+            }
+        }
         let guard = if self.at(&Tok::Pipe) && allow_where {
             self.bump();
             Some(self.parse_term()?)
@@ -2585,6 +2615,7 @@ impl<'a> Parser<'a> {
 
     #[crate::grows_stack]
     fn parse_sig_item(&mut self) -> Result<SigItem> {
+        self.check_binding_head()?;
         if self.at(&Tok::Opaque) {
             if matches!(self.peek_tok_at(1), Some(Tok::Data)) {
                 let span = self.bump().span;
@@ -4504,6 +4535,7 @@ impl<'a> Parser<'a> {
 
     #[crate::grows_stack]
     fn parse_local_decl(&mut self) -> Result<LocalDecl> {
+        self.check_binding_head()?;
         if self.parse_modifier()?.is_some() {
             return Err(self.err(
                 "modifiers on local declarations are not supported in the bootstrap slice",

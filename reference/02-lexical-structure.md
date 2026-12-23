@@ -83,7 +83,7 @@ main = 0
 
 Reserved keywords cannot name bindings unless followed immediately by `/` as a module path segment:
 
-<!-- cinch:reject contains="expected a declaration, found Let" -->
+<!-- cinch:reject contains="`let` is a reserved keyword and cannot be used as a name" -->
 ```cinch
 let: Int
 let = 5
