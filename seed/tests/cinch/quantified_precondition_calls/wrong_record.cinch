@@ -1,0 +1,15 @@
+-- expect: refuse "carrier"
+import data/core
+
+data Box (s: Region) = { count: I64 }
+
+data Jar (s: Region) = { size: I64 }
+
+len: forall {s: Region}. Box s -> I64
+len b = b.count
+
+get: forall {s: Region}. (0 <= i, i < len b) => (b: Jar s) -> (i: I64) -> I64
+get b i = i
+
+main: Int
+main = 0

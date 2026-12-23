@@ -3,7 +3,7 @@ import cinch/soa/index (nat-to-u64-clamped)
 import cinch/ast
 import cinch/kinds (symbolic-effect-spelling, KindDeclarations, kind-declarations, kind-at)
 import cinch/type/syntax (BufferLength, IndexMeasure, KEffect, KFun, KProp, KRegion, KRow, KType, KValue, Kind, Quant, Store, TypeFamilyRuleSet, UApp, UArg, UBound, UCompare, UCon, UEnd, UError, UFun, UFunEff, UIndex, UIndexCall, UIndexConstructor, UIndexForget, UIndexPromote, UMeta, UPi, UPropAnd, UPropForall, UPropNot, UPropOr, URefine, URefineFormer, URigid, URow, UTuple, UType, UUsageArrow, UVia, WordToNat, add-error, extract-promoted-list, parse-arrow-usage, promoted-cons-name, promoted-ctor-name, promoted-nil-name, promoted-str-name, store-error-count, type-free-bound, type-text, value-carrier, value-kind)
-import cinch/type/subst (index-runtime-admissible, kind-equal, later-unrestricted, normalize, refinement-view, type-kind, typed-index-admissible, unify, valid-type)
+import cinch/type/subst (fresh-meta, index-runtime-admissible, kind-equal, later-unrestricted, normalize, refinement-view, type-kind, typed-index-admissible, unify, valid-type)
 import cinch/type (Requirement, Scheme, qualified, reduce-type-families, scheme-body, scheme-params, scheme-requirements, with-families-and-promoted)
 import cinch/promote
 import cinch/index
@@ -52,7 +52,7 @@ import cinch/elaboration (predicate-syntax, primitive-type, same-type)
 import cinch/elaboration (starts-with-i-dot)
 import cinch/elaboration (zero)
 
-export AbstractType (..), AmbiguousRecordField, ArrayObservation, ByteObservation (..), CheckedBodiesObservation, IdentityObservation, ImportedSyntax, MVarObservation, NativeTransitionsObservation, ParsedImport, PayloadCertificate (..), QualifiedImport, RawProofHeaderObservation, RecordField, RecordIndex (..), RecordScope (..), RecordShape (..), StringLengthObservation, TotalObservation, TypeContext (..), UniqueRecordField, abstract-refinement-ids, apply-refinement-types, bad, builtin-index-measure, bv-fn-kind, byte-length-binding, cached-import-scheme, canonical-ctor-name, canonical-identity, check-usage-arrow, checked-class-type, checked-source-index, checked-typed-source-index, codata-name, compile-promoted-binop, compile-type-expr-to-pexpr, constant-index, constructor-arity-in, elem, context-aliases, context-body-bindings, context-byte-observation, context-checked-bodies, context-family-index, context-identity-observation, context-kind, context-promoted-ctors, context-record-scopes, context-records, context-total-observation, context-type-families, ctor-description, ctor-has-type-universe-field, empty-family-context, env-proof-core-scope, expect-declared, expect-type, field, filter-quants-not-in-forall, find-refinement, function-type, has-ctor-named, implicit-row-regions, index-number, index-observer-name, index-tfs-list, inferred-data-parameters, inferred-forall-parameters, inferred-owner-parameters, is-codata-carrier, is-nat-kind, is-nonzero-name, is-promoted-cons-name, is-promoted-length-call, is-promoted-value-utype, is-scalar-carrier-name, is-type-family-in, kind-result, known-observation-input-type, latent-regions, layout-lookup-field, layout-min-nat, layout-parse-repr-items, literal-type, local-types, local-value-names, lookup-bisim-val-sig, lookup-bv-index-sig, lookup, lookup, lookup-promoted-ctor, lookup-promoted-fn-in, lookup-promoted-rejection, math-carrier, max-arity, next-bound-id, nominal-region-names, param-carrier-locals, parameter-names-for-check, parse-decimal-int, parse-pdk-inner, parse-promoted-data-kind, pdk-arity, pdk-ctor-kind, pdk-text, predicate-arithmetic-input, predicate-base-carrier, predicate-carrier, predicate-comparison-carrier, predicate-index-value, predicate-math-carrier, predicate-syntax-in, promoted-ctor-ok-for-pdk, proof-context, proof-domain, proof-gamma, proof-param-names, prop-contains-bisim, pure-constructor-arrow, quant-locals, quant-names, quant-next, quantifiers-ok, read-import-scheme, record-proposition-type, reduced-fits-pdk, region-names, region-parameters, reject-byte-application, requirement-free-parameters, resolve-parent-carrier, revoke-payload, root-name, row-effect-names, row-parameter-names, runtime-constructors-complete, source-constructor-arrow, source-index-view, source-type-application, starts-with-dollar-under, string-length-binding, symbolic-effect-name, unshadowed-region-names, wrap-prop-forall
+export AbstractType (..), AmbiguousRecordField, ArrayObservation, ByteObservation (..), CheckedBodiesObservation, IdentityObservation, ImportedSyntax, MVarObservation, NativeTransitionsObservation, ParsedImport, PayloadCertificate (..), QualifiedImport, RawProofHeaderObservation, RecordField, RecordIndex (..), RecordScope (..), RecordShape (..), StringLengthObservation, TotalObservation, TypeContext (..), UniqueRecordField, abstract-refinement-ids, apply-refinement-types, bad, builtin-index-measure, bv-fn-kind, byte-length-binding, cached-import-scheme, canonical-ctor-name, canonical-identity, check-usage-arrow, checked-class-type, checked-source-index, checked-typed-source-index, codata-name, compile-promoted-binop, compile-type-expr-to-pexpr, constant-index, constructor-arity-in, elem, context-aliases, context-body-bindings, context-byte-observation, context-checked-bodies, context-family-index, context-identity-observation, context-kind, context-promoted-ctors, context-record-scopes, context-records, context-total-observation, context-type-families, ctor-description, ctor-has-type-universe-field, empty-family-context, env-proof-core-scope, expect-declared, expect-type, field, filter-quants-not-in-forall, find-refinement, function-type, has-ctor-named, implicit-row-regions, index-number, index-observer-name, index-tfs-list, inferred-data-parameters, inferred-forall-parameters, inferred-owner-parameters, is-codata-carrier, is-nat-kind, is-nonzero-name, is-promoted-cons-name, is-promoted-length-call, is-promoted-value-utype, is-scalar-carrier-name, is-type-family-in, kind-result, known-observation-input-type, latent-regions, layout-lookup-field, layout-min-nat, layout-parse-repr-items, literal-type, local-types, local-value-names, lookup-bisim-val-sig, lookup-bv-index-sig, lookup-predicate-call, lookup, lookup, lookup-promoted-ctor, lookup-promoted-fn-in, lookup-promoted-rejection, math-carrier, max-arity, next-bound-id, nominal-region-names, param-carrier-locals, parameter-names-for-check, parse-decimal-int, parse-pdk-inner, parse-promoted-data-kind, pdk-arity, pdk-ctor-kind, pdk-text, predicate-arithmetic-input, predicate-base-carrier, predicate-carrier, predicate-comparison-carrier, predicate-index-value, predicate-math-carrier, predicate-syntax-in, promoted-ctor-ok-for-pdk, proof-context, proof-domain, proof-gamma, proof-param-names, prop-contains-bisim, pure-constructor-arrow, quant-locals, quant-names, quant-next, quantifiers-ok, read-import-scheme, record-proposition-type, reduced-fits-pdk, region-names, region-parameters, reject-byte-application, requirement-free-parameters, resolve-parent-carrier, revoke-payload, root-name, row-effect-names, row-parameter-names, runtime-constructors-complete, source-constructor-arrow, source-index-view, source-type-application, starts-with-dollar-under, string-length-binding, symbolic-effect-name, unshadowed-region-names, wrap-prop-forall
 
 data ByteObservation
   | ByteObservation: String -> Option String -> ByteObservation
@@ -1287,6 +1287,31 @@ lookup-bv-index-sig kinds name = case context-lookup-bv-sig name kinds of
     case bv-record-field-carriers kinds fields of
       Some fts -> Some (fts, UCon rname KType)
       None -> None
+  other -> None
+
+-- | A single implicit region is determined by the nominal input types.
+-- Give every occurrence the same fresh region, then check the arguments
+-- against those instantiated domains just as for a monomorphic call.
+lookup-predicate-call: TypeContext -> String -> Store -> (Option (List UType, UType), Store)
+lookup-predicate-call kinds name st = case lookup-bv-index-sig kinds name of
+  Some sig -> (Some sig, st)
+  None -> case context-lookup-bv-sig name kinds of
+    Some (DSig _ _ (TForall _ (TQuantifier _ variable True (TName _ annotation) (TQuantifiersEnd _)) body)) | annotation == "Region" ->
+      let (region, prepared) = fresh-meta KRegion st in
+      (case region-arrow-parts kinds variable region body of
+        Some (first : rest, result) -> (Some (first : rest, result), prepared)
+        other -> (None, st))
+    other -> (None, st)
+
+region-arrow-parts: TypeContext -> String -> UType -> TypeExpr -> Option (List UType, UType)
+region-arrow-parts kinds variable region ty = case ty of
+  TFun _ (TApp _ (TName _ name) (TArg _ (TName _ arg) (TArgsEnd _))) cod | arg == variable ->
+    (case (context-kind name kinds, region-arrow-parts kinds variable region cod) of
+      (Some (KFun KRegion KType), Some (rest, ret)) ->
+        Some (UApp (UCon name (KFun KRegion KType)) region : rest, ret)
+      other -> None)
+  TName _ name | elem name ["I8", "I16", "I32", "I64", "I128", "Isize", "U8", "U16", "U32", "U64", "U128", "Usize", "Nat", "Int"] ->
+    Some ([], primitive-type name)
   other -> None
 
 bv-fn-kind: Nat -> UType -> Kind
