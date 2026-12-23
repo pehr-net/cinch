@@ -6,7 +6,7 @@ hold, and carry the question every such program meets: how it is shipped.
 
 | Project | Where it stands |
 | --- | --- |
-| [Using Cinch in PostgreSQL](#using-cinch-in-postgresql) | not started |
+| [Using Cinch in PostgreSQL](#using-cinch-in-postgresql) | not started: PL/Cinch, a procedural language |
 | [Using Cinch in a PyPI build](#using-cinch-in-a-pypi-build) | working, unpublished |
 | [Using Cinch in a Cargo crate](#using-cinch-in-a-cargo-crate) | working for x86-64 Linux, unpublished |
 | [Using Cinch in a Debian package](#using-cinch-in-a-debian-package) | the compiler packaged; a Cinch library or program not yet |
@@ -15,29 +15,57 @@ hold, and carry the question every such program meets: how it is shipped.
 
 ## Using Cinch in PostgreSQL
 
-A Cinch function called from SQL: `SELECT my_cinch_fn(col) FROM t`, running inside the database
-server. Cinch's own `packages/postgres` is the other direction, a client (wire protocol, SCRAM,
-pool, SQL parser, migrations), so nothing here exists yet.
+The goal is Cinch as a language PostgreSQL embeds, as it embeds Python (PL/Python) and Rust
+(PL/Rust): a function written in Cinch inside the database itself.
 
-What it takes:
-- **The extension shell.** PostgreSQL loads a shared library that carries its magic block and,
-  per function, an info record and a wrapper taking `FunctionCallInfo`. Rather than write C
-  for each export, the shell is a Rust crate on [pgrx](https://github.com/pgcentralfoundation/pgrx)
-  whose `#[pg_extern]` functions call the Cinch library through the `rust` route, which we
-  already have.
-- **Errors.** PostgreSQL reports an error by `longjmp` out of the call. It must never cross a
-  Cinch frame; pgrx's guard turns it into a Rust error at the boundary, and a Cinch error must
-  become `ereport` on the way out.
-- **Memory and the runtime.** A backend is one forked, single-threaded process with its own
-  memory contexts. The Cinch runtime starts once per backend (library mode already starts it
-  without `main`), and a value handed to PostgreSQL is copied into its memory, never lent.
-- **Types.** `int8`, `float8`, `bool`, `bytea` and `text` map onto the exports' scalars and
-  byte strings; arrays and composite types come later.
-- **Packaging.** A `postgresql-NN-<name>` Debian package (the extension's library, control file
-  and SQL script), as PostgreSQL's own extensions ship.
+```sql
+CREATE FUNCTION checksum(data bytea) RETURNS int8
+LANGUAGE plcinch AS $$
+  ...Cinch source...
+$$;
+```
 
-Why it matters: a proved, fast kernel next to the data (a Parquet or Arrow reader, a checksum, a
-validator) without a round trip, and our own platform runs on PostgreSQL.
+Cinch's own `packages/postgres` is the other direction, a client (wire protocol, SCRAM, pool,
+SQL parser, migrations), so nothing here exists yet.
+
+**The model is PL/Rust**, not PL/Python. PL/Python interprets; PL/Rust compiles each function's
+body with `rustc` when `CREATE FUNCTION` runs, stores the shared object, and loads it on the
+first call. Cinch compiles too, so PL/Cinch would:
+- **Validate and compile at `CREATE FUNCTION`.** The language's validator hands the body to
+  Stage 3, wrapped as a library with one export whose type is read from the SQL signature, and
+  refuses the function with Cinch's diagnostic if it does not check. The compiler lives on the
+  database host, which the Debian package of the compiler makes an apt install.
+- **Load and call.** The language handler loads the function's object once per backend and
+  calls the export. It is a PostgreSQL extension itself, written in Rust on
+  [pgrx](https://github.com/pgcentralfoundation/pgrx) as PL/Rust is, calling Cinch through the
+  `rust` route we already have.
+- **Map types.** `int8`, `float8`, `bool`, `bytea` and `text` onto Cinch's scalars and byte
+  strings first; arrays, composite types and set-returning functions later.
+- **Keep PostgreSQL's rules.** An error leaves by `longjmp`, which must never cross a Cinch
+  frame (pgrx's guard stops it at the boundary, and a Cinch error becomes `ereport`). A backend
+  is one forked, single-threaded process with its own memory contexts: the Cinch runtime starts
+  once per backend, library mode already starts it without `main`, and a result is copied into
+  PostgreSQL's memory, never lent.
+- **Reach the database.** Queries from inside a function go through SPI, offered to Cinch as an
+  effect of its own.
+
+**Trusted by its types.** PostgreSQL lets an ordinary user create functions only in a
+*trusted* language, one that cannot reach the file system or the network. PL/Rust gets there
+by building against a restricted standard library. Cinch can say it in the function's type: a
+body whose effects are none, or only the SPI effect, cannot do I/O, and the compiler proves it.
+A trusted PL/Cinch is a natural fit, and a claim worth showing.
+
+**The first step** is narrower and needs no compiler on the database host: a Cinch library
+built ahead of time, loaded as an extension, its exports declared as SQL functions. It settles
+the handler, the type mapping, error handling and the runtime's start, which PL/Cinch then
+reuses.
+
+**Packaging.** `postgresql-NN-plcinch` as a Debian package (the handler, its control file and
+SQL script), as PostgreSQL's languages and extensions ship, depending on `cinch`.
+
+Why it matters: a proved, fast kernel beside the data (a Parquet or Arrow reader, a checksum, a
+validator) with no round trip, written by the people who write the SQL; and our own platform
+runs on PostgreSQL.
 
 ## Using Cinch in a PyPI build
 
