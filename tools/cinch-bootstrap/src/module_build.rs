@@ -2433,10 +2433,10 @@ impl Builder {
                                     schedule.ready.insert(schedule.index[name.as_str()]);
                                 }
                             } else {
-                                errors.push(format!(
-                                    "{name}:\n{}",
-                                    text.chars().take(3000).collect::<String>()
-                                ));
+                                let file = format!("{name}.cinch");
+                                let copy = config.out.join("modules").join(module_dir_name(&name)).join(&file);
+                                let report = label_diagnostics(&text, &file, &copy);
+                                errors.push(format!("{name}:\n{}", report.chars().take(3000).collect::<String>()));
                             }
                             continue;
                         }
@@ -2728,7 +2728,7 @@ impl Builder {
                     if wanted.is_empty() {
                         return Err(format!(
                             "the entry did not compile:\n{}",
-                            tail(&diagnostics, 3000)
+                            tail(&label_diagnostics(&diagnostics, "Main.cinch", &directory.join("Main.cinch")), 3000)
                         ));
                     }
                     println!("roots: the entry requested {}; rebuilding", wanted.len());
@@ -2906,6 +2906,51 @@ impl Builder {
         }
         Err("entry root requests did not settle".into())
     }
+}
+
+/// Give each positional diagnostic its module path. Replace only the
+/// builder's own source copy. Other origins can come from a source bundle.
+fn label_diagnostics(text: &str, file: &str, copy: &Path) -> String {
+    fn position(s: &str) -> bool {
+        s.bytes().all(|b| b.is_ascii_digit()) && s.bytes().any(|b| b != b'0')
+    }
+    let mut output = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        let mut parts = body.splitn(4, ':');
+        let (Some(rung), Some(row), Some(col), Some(message)) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            output.push_str(line);
+            continue;
+        };
+        if rung.is_empty() || rung.contains(char::is_whitespace)
+            || !message.starts_with(' ') || !position(row) || !position(col)
+        {
+            output.push_str(line);
+            continue;
+        }
+        let origin = body.strip_suffix(')').and_then(|s| s.rsplit_once(" (in "));
+        if let Some((before, location)) = origin {
+            let mut fields = location.rsplitn(3, ':');
+            if let (Some(c), Some(r), Some(path)) = (fields.next(), fields.next(), fields.next()) {
+                if path == copy.to_string_lossy() && (r, c) == (row, col) {
+                    output.push_str(before);
+                    output.push_str(&format!(" (in {file}:{row}:{col})"));
+                    output.push_str(&line[body.len()..]);
+                    continue;
+                }
+                if position(r) && position(c) && path.ends_with(".cinch") {
+                    output.push_str(line);
+                    continue;
+                }
+            }
+        }
+        output.push_str(body);
+        output.push_str(&format!(" (in {file}:{row}:{col})"));
+        output.push_str(&line[body.len()..]);
+    }
+    output
 }
 
 fn tail(text: &str, count: usize) -> &str {
@@ -3130,6 +3175,36 @@ pub fn diff_passes(a: &PassSummary, b: &PassSummary) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn label_only_the_builders_copy_and_preserve_notes() {
+        let file = "lib/bump.cinch";
+        let copy = Path::new(r"C:\build dir\lib\bump.cinch");
+        let text = "bootstrap.check:6:14: mismatch (in argument 2) expected Int\r\n\
+                    note without a position\nbootstrap.object: unit x is emitted twice\n\
+                    bootstrap.check:9:12: broken (in nested/original.cinch:3:12)\n\
+                    bootstrap.check:0:0: no position\n\
+                    bootstrap.check:6:14: mismatch (in section:6:14)";
+        let expected = text
+            .replace("expected Int", "expected Int (in lib/bump.cinch:6:14)")
+            .replace("section:6:14)", "section:6:14) (in lib/bump.cinch:6:14)");
+        assert_eq!(label_diagnostics(text, file, copy), expected);
+        assert_eq!(label_diagnostics(&expected, file, copy), expected);
+        let located = format!("bootstrap.check:6:14: error (in {}:6:14)\n", copy.display());
+        assert_eq!(
+            label_diagnostics(&located, file, copy),
+            "bootstrap.check:6:14: error (in lib/bump.cinch:6:14)\n"
+        );
+    }
+
+    #[test]
+    fn clip_module_diagnostics_after_replacing_the_temporary_path() {
+        let copy = Path::new("/build/lib/bump.cinch");
+        let text = format!("bootstrap.check:1:2: {} (in {}:1:2)\n", "é".repeat(2953), copy.display());
+        let report = label_diagnostics(&text, "lib/bump.cinch", copy);
+        assert!(report.chars().take(3000).collect::<String>().ends_with("(in lib/bump.cinch:1:2)\n"));
+        assert_eq!(tail(&report, 3000), report);
+    }
 
     fn sample_schema10_row(module: &str) -> Row {
         let iface = json::obj([
