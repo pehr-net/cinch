@@ -990,6 +990,9 @@ string-length text =
 -- Like memchr's searches on borrowed UTF-8 slices, these queries scan the
 -- backing in place. Only answers cross the module boundary.
 -- https://github.com/BurntSushi/memchr#why-is-the-standard-librarys-substring-search-so-much-slower
+-- | The zero-based Unicode scalar index of the first occurrence of
+-- `needle` in `text`, or `None` if absent. Pass the needle first.
+-- `string-substring-index "=" "é😀="` returns `Some 2`.
 string-substring-index: String -> String -> Option Nat
 string-substring-index needle text =
   let raw = string-bytes-raw text in
