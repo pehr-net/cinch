@@ -1,0 +1,52 @@
+.TH CINCH 1 "December 2026" "cinch" "User Commands"
+.SH NAME
+cinch \- the self-hosted Cinch compiler (Stage 3)
+.SH SYNOPSIS
+.B cinch
+.I SOURCE OUT.ll EXE REPORT
+.br
+.B cinch
+[\fIOPTIONS\fR] \fIMODE\fR ...
+.br
+.B cinch
+[\fIOPTIONS\fR] \fISUBCOMMAND\fR ...
+.SH DESCRIPTION
+.B cinch
+checks a Cinch program, proving the obligations it states, and compiles it
+through LLVM to native code. Given a source file, an IR path, an executable
+path and a report path, it writes the program's LLVM IR, links the
+executable with
+.BR clang (1)
+and writes clang's and the program's exit codes to the report. A refusal
+exits 4 and writes the diagnostics beside the IR, in
+.IR OUT.ll .diagnostics.
+.PP
+.B cinch \-\-help
+lists every mode, subcommand and option, among them
+.B \-\-check
+.I SOURCE OUT
+(typecheck only) and
+.B \-\-emit\-ir\-only
+.I SOURCE OUT.ll
+(IR only).
+.SH ENVIRONMENT
+.TP
+.B PATH
+Stage 3 runs
+.B clang
+from PATH. This wrapper puts clang 20, the version the package was built
+and tested with, first.
+.TP
+.B CINCH_CLANG
+The clang the Cinch tools that read it use in place of the one on PATH.
+.SH FILES
+.TP
+.I /usr/lib/cinch/build/bootstrap/stage3/
+The compiler, the standard library's interfaces (base.cpk) and
+base-objects.json, which names the library object and runtime archive.
+.TP
+.I /usr/lib/cinch/packages/stdlib/
+The standard library's sources.
+.SH SEE ALSO
+.IR /usr/share/doc/cinch/README.Debian ,
+https://cinch.systems

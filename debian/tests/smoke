@@ -1,0 +1,51 @@
+#!/bin/sh
+# Stage 3 builds and runs the ladder's own smoke programs: fib exits 0, a
+# precedence sum exits 14, and an unknown name is refused (exit 4) with the
+# name in the diagnostics. As an autopkgtest it runs the installed `cinch`;
+# the package build passes the stage directory it built and a work directory.
+#
+#   debian/tests/smoke [STAGE-DIR [WORK-DIR]]
+set -eu
+if [ $# -ge 1 ]; then cinch="$1/cinch"; else cinch=cinch; fi
+work="${2:-${AUTOPKGTEST_TMP:-$(mktemp -d)}}"
+fib="$(pwd)/examples/compiler/fib.cinch"
+rm -rf "$work" && mkdir -p "$work"
+
+case_build() {
+	name=$1
+	mkdir -p "$work/$name"
+	cp "$2" "$work/$name/Main.cinch"
+	cd "$work/$name"
+	set +e
+	# Absolute paths: Stage 3 runs the program it links by the path it is given.
+	d="$work/$name"
+	"$cinch" "$d/Main.cinch" "$d/program.ll" "$d/program" "$d/report.txt" > compile.log 2>&1
+	code=$?
+	set -e
+	cd - > /dev/null
+}
+
+expect_run() {
+	name=$1 want=$2
+	if [ "$code" != 0 ] || [ ! -x "$work/$name/program" ]; then
+		echo "smoke $name: compile exited $code"; cat "$work/$name/compile.log" "$work/$name/report.txt" 2>/dev/null; exit 1
+	fi
+	set +e
+	"$work/$name/program" > "$work/$name/run.log" 2>&1
+	got=$?
+	set -e
+	[ "$got" = "$want" ] || { echo "smoke $name: exit $got, expected $want"; exit 1; }
+	echo "smoke $name: exit $got"
+}
+
+printf 'main: Int\nmain = 2 + 3 * 4\n' > "$work/precedence.cinch"
+printf 'main: Int\nmain = unknown-name\n' > "$work/refusal.cinch"
+case_build fib "$fib"
+expect_run fib 0
+case_build precedence "$work/precedence.cinch"
+expect_run precedence 14
+case_build refusal "$work/refusal.cinch"
+if [ "$code" != 4 ] || [ -e "$work/refusal/program" ] || ! grep -q unknown-name "$work/refusal/program.ll.diagnostics"; then
+	echo "smoke refusal: exit $code, expected a named refusal (exit 4)"; exit 1
+fi
+echo "smoke refusal: exit 4, refused by name"

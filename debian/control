@@ -1,0 +1,36 @@
+Source: cinch
+Section: devel
+Maintainer: Pehr Anderson <371595371+pehr-net@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13),
+               cargo,
+               clang-20,
+               libclang-rt-20-dev,
+               lld-20,
+               llvm-20,
+               nodejs,
+               python3,
+               rustc (>= 1.93),
+               tree-sitter-cli,
+Standards-Version: 4.7.4
+Homepage: https://cinch.systems
+Vcs-Browser: https://github.com/iand675/cinch
+Vcs-Git: https://github.com/iand675/cinch.git
+
+Package: cinch
+Architecture: amd64 arm64
+Depends: clang-20,
+         libc6-dev,
+         lld-20,
+         ${misc:Depends},
+         ${shlibs:Depends},
+Description: self-hosted compiler for the Cinch programming language
+ Cinch is a functional language whose checker proves memory safety,
+ termination and the obligations a program states, and which compiles
+ through LLVM to native code without a garbage collector.
+ .
+ This package holds the Stage 3 compiler, written in Cinch and built from
+ source by the bootstrap ladder (the Rust seed, then stages 1, 2 and 3),
+ with what a program's build links: the standard library's interfaces
+ and object, its LLVM IR, the runtime archive, and the standard library
+ sources. Programs are compiled and linked with clang 20, which Cinch's
+ own continuous integration uses.

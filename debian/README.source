@@ -1,0 +1,30 @@
+Making the orig tarballs
+========================
+
+Cinch has no releases; a package version is 0.0~gitYYYYMMDD.HASH, the
+commit date and abbreviated hash of the revision it is built from.
+
+The build reaches no network, so the source package carries everything
+the bootstrap ladder reads, in three tarballs, all made by
+
+    debian/get-orig-source --rev REV --out ..
+
+run from a whole git clone of Cinch (it needs the older revisions the
+pins name):
+
+    cinch_V.orig.tar.xz              the tree at REV (git archive)
+    cinch_V.orig-pinned-seed.tar.xz  pinned-seed/HASH.tar, for each revision
+                                     compiler/pins/*.lock.json names: what
+                                     tooling/bootstrap.sh would otherwise take
+                                     from git, read through CINCH_SOURCE_ARCHIVES
+    cinch_V.orig-vendor.tar.xz       vendor/, every crate the seed, its
+                                     runtime and cinch-bootstrap lock, at REV
+                                     and at each pinned revision (cargo vendor)
+
+`cargo vendor` is the one step that downloads, and it runs none of what it
+downloads. Crates for other operating systems keep only their manifests.
+The script also writes copyright-vendor, a debian/copyright paragraph per
+vendored crate from its Cargo.toml; those paragraphs in debian/copyright
+are replaced with it whenever the crates change.
+
+There is no debian/watch: uscan cannot make the two components.

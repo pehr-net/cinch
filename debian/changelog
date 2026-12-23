@@ -1,0 +1,5 @@
+cinch (0.0~git20261222.e5cec2255-1) unstable; urgency=medium
+
+  * Initial packaging: the Stage 3 compiler built by the bootstrap ladder.
+
+ -- Pehr Anderson <371595371+pehr-net@users.noreply.github.com>  Wed, 23 Dec 2026 02:00:00 +0000

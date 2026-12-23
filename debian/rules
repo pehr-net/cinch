@@ -1,0 +1,66 @@
+#!/usr/bin/make -f
+# Builds Cinch's four-stage bootstrap ladder (tooling/bootstrap.sh) with no
+# network: stage 0, the Rust seed, from the pinned revision's sources in
+# pinned-seed/ (the `pinned-seed` orig component) with the crates in vendor/
+# (the `vendor` component); then stage 1 built by stage 0, stage 2 by stage 1
+# and stage 3 by stage 2. The package installs Stage 3 and what a program's
+# build links, laid out as the bootstrap tree lays them out, under
+# /usr/lib/cinch. debian/README.source says how the orig tarballs are made.
+
+LLVM_VERSION := 20
+# LLVM_BIN may name the same LLVM installed elsewhere.
+LLVM_BIN ?= /usr/lib/llvm-$(LLVM_VERSION)/bin
+BOOT := $(CURDIR)/build/bootstrap
+PREFIX := /usr/lib/cinch
+DEST := $(CURDIR)/debian/cinch$(PREFIX)
+JOBS := $(or $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS))),1)
+
+# Every compile and link of the ladder, and of the programs Stage 3 builds,
+# runs `clang` from PATH; CINCH_CLANG names it to the Rust seed.
+export PATH := $(LLVM_BIN):$(PATH)
+export CINCH_CLANG := $(LLVM_BIN)/clang
+export CARGO_HOME := $(CURDIR)/debian/cargo-home
+export CARGO_NET_OFFLINE := true
+export CINCH_SOURCE_ARCHIVES := $(CURDIR)/pinned-seed
+export CINCH_CARGO_JOBS := $(JOBS)
+export CINCH_HEAP_LIMIT := 2G
+
+# The standard targets are named rather than left to `%:`, because the tree has a
+# build/ directory, which make would take as an up-to-date `build` target.
+build build-arch build-indep binary binary-arch binary-indep clean:
+	dh $@
+
+.PHONY: build build-arch build-indep binary binary-arch binary-indep clean
+
+override_dh_auto_configure:
+	mkdir -p $(CARGO_HOME)
+	printf '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "%s"\n' \
+		"$(CURDIR)/vendor" > $(CARGO_HOME)/config.toml
+
+override_dh_auto_build:
+	set -e; for n in 0 1 2 3; do \
+		echo "stage $$n"; tooling/bootstrap.sh build --stage $$n -j $(JOBS); \
+	done
+
+# Stage 3 compiles and runs a program, linked with the library object and
+# runtime archive the package installs.
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	$(BOOT)/stage3/cinch --version
+	debian/tests/smoke $(BOOT)/stage3 $(CURDIR)/build/smoke
+endif
+
+override_dh_auto_install:
+	debian/install-tree $(BOOT) $(CURDIR) $(DEST) $(PREFIX)
+	install -D -m 0755 debian/cinch.sh debian/cinch/usr/bin/cinch
+
+# The library object and its IR are matched by hash against the interfaces
+# (base-objects.json, the interface package), so they are installed as built.
+override_dh_strip:
+	dh_strip -Xlibrary.o
+
+override_dh_dwz:
+	dh_dwz -Xlibrary.o
+
+override_dh_auto_clean:
+	rm -rf build tools/cinch-bootstrap/target debian/cargo-home

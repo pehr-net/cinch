@@ -1,0 +1,39 @@
+Cinch for Debian
+================
+
+/usr/bin/cinch runs the Stage 3 compiler with clang 20 first on PATH, since
+Stage 3 compiles and links through `clang` from PATH. Set CINCH_CLANG to
+name another clang to the tools that read it.
+
+A one-module program, as the bootstrap's smoke programs are built:
+
+    cinch $PWD/Main.cinch $PWD/program.ll $PWD/program $PWD/report.txt
+
+writes the LLVM IR, links `program`, runs it by the path given (so give a
+path with a slash in it, as here) and writes clang's and the program's
+exit codes to report.txt; a refusal exits 4 and writes
+program.ll.diagnostics. `cinch --check Main.cinch out` typechecks only.
+
+Everything else lives under /usr/lib/cinch, laid out as the bootstrap's
+build tree (build/bootstrap) lays it out, so a tool given the stage
+directory finds what it expects:
+
+    build/bootstrap/stage3/cinch               the compiler
+    build/bootstrap/stage3/base.cpk            the standard library's interfaces
+    build/bootstrap/stage3/base-objects.json   names the library object and runtime
+    build/bootstrap/library-provider/*/        library.o, library.ll, libcinchruntime.a
+    packages/stdlib/                           the standard library's sources
+    tools/cinch-bootstrap/                     the crate whose module_build
+                                               joins a program's modules
+    seed/runtime/                              the runtime sources that crate
+                                               embeds as the runtime's identity
+
+A program of several modules is built by passing the stage directory,
+/usr/lib/cinch/build/bootstrap/stage3, to cinch-bootstrap's
+module_build::run_pass with a Base made from base.cpk and the files
+base-objects.json names, as the compiler's own tests do.
+
+The package is built from source by the bootstrap ladder: the Rust seed
+(stage 0) at the revision compiler/pins/stage0.lock.json names, then
+stages 1, 2 and 3, each built by the one before. debian/README.source says
+how its orig tarballs are made.

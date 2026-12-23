@@ -1,0 +1,181 @@
+#!/usr/bin/python3
+"""Make the orig tarballs of a Cinch revision, and the vendored crates' part of
+debian/copyright.
+
+    debian/get-orig-source [--rev REV] [--out DIR]
+
+Run from a git clone of Cinch that holds REV (default HEAD) and the revisions
+its compiler/pins/*.lock.json name; a whole clone, since the pinned revisions
+are older commits. The only step that reaches the network is `cargo vendor`,
+which downloads crates from crates.io and runs none of them. Writes to DIR
+(default ..):
+
+    cinch_V.orig.tar.xz              REV's tree (git archive)
+    cinch_V.orig-pinned-seed.tar.xz  pinned-seed/REV.tar for each pinned revision:
+                                     the sources the ladder builds stage 0 and the
+                                     library provider from, archived as
+                                     tooling/bootstrap.sh archives them from git
+                                     (CINCH_SOURCE_ARCHIVES reads them)
+    cinch_V.orig-vendor.tar.xz       vendor/: every crate a cargo build of the
+                                     ladder reads, at its locked version
+    copyright-vendor                 a Files paragraph per vendored crate, from
+                                     its Cargo.toml, for debian/copyright
+
+V is 0.0~gitYYYYMMDD.HASH, REV's commit date (UTC) and abbreviated hash.
+Crates for other operating systems keep their manifests and lose their
+sources and prebuilt import libraries, as Debian's own Rust packaging does:
+cargo resolves them but never compiles them on Linux."""
+import argparse
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+from pathlib import Path
+
+# The pinned revisions the ladder fetches by hash (tooling/nix/default.nix, `archive`).
+PINS = ('compiler/pins/stage0.lock.json', 'compiler/pins/library-provider.lock.json')
+GRAMMAR = 'tooling/tree-sitter-cinch'
+GRAMMAR_INPUTS = ('grammar.js', 'tree-sitter.json', 'src/scanner.c')
+GRAMMAR_BINDINGS = ('Cargo.toml', 'bindings/rust/build.rs', 'bindings/rust/lib.rs')
+# The manifests whose locked crates a build of the ladder reads, in REV's tree and each
+# pinned tree: the seed, its runtime (a workspace of its own) and the bootstrap driver.
+MANIFESTS = ('seed/Cargo.toml', 'seed/runtime/Cargo.toml', 'tools/cinch-bootstrap/Cargo.toml')
+# Crates that exist only for other operating systems and UEFI: their sources are emptied.
+FOREIGN = re.compile(r'^(windows|windows-sys|windows-targets|windows-core|windows-link|windows_[a-z0-9_]+|winapi|winapi-[a-z0-9-]+|wasi|wasip2|wasm-bindgen.*|js-sys|web-sys|redox_[a-z_]+|hermit-abi|libredox|r-efi)$')
+
+
+def git(*args, **kw):
+    return subprocess.run(['git', *args], check=True, capture_output=True, **kw).stdout
+
+
+def xz(path, members):
+    """Write a reproducible .tar.xz of (name, bytes or Path) members."""
+    with tarfile.open(path, 'w:xz', preset=6, format=tarfile.GNU_FORMAT) as tar:
+        for name, data in members:
+            info = tarfile.TarInfo(name)
+            info.mtime, info.uid, info.gid, info.uname, info.gname = 0, 0, 0, '', ''
+            if isinstance(data, Path):
+                if data.is_dir():
+                    info.type, info.mode = tarfile.DIRTYPE, 0o755
+                    tar.addfile(info)
+                    continue
+                info.mode = 0o755 if os.access(data, os.X_OK) else 0o644
+                raw = data.read_bytes()
+            else:
+                info.mode, raw = 0o644, data
+            info.size = len(raw)
+            tar.addfile(info, io.BytesIO(raw))
+
+
+def pinned_archive(rev):
+    """REV's native sources as tooling/bootstrap.sh's native_source_archive takes them."""
+    has = lambda path: bool(git('ls-tree', '--name-only', rev, '--', path).strip())
+    tree = 'seed' if has('seed') else 'compiler'
+    paths = [tree]
+    if has('packages/stdlib'):
+        paths.append('packages/stdlib')
+    manifest = git('show', f'{rev}:{tree}/Cargo.toml').decode()
+    if any(line.strip() == '[dependencies.cinch-bootstrap]' or line.split('=', 1)[0].strip() == 'cinch-bootstrap'
+           for line in manifest.splitlines()):
+        paths.append('tools/cinch-bootstrap')
+    if has(f'{tree}/build.rs'):
+        paths += [f'{GRAMMAR}/{p}' for p in GRAMMAR_INPUTS]
+        if has(f'{GRAMMAR}/Cargo.toml'):
+            paths += [f'{GRAMMAR}/{p}' for p in GRAMMAR_BINDINGS]
+    return git('archive', '--format=tar', rev, *paths)
+
+
+def extract(data, into):
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        tar.extractall(into, filter='data')
+
+
+def dep5(spdx):
+    """An SPDX expression as a DEP-5 License field."""
+    spdx = re.sub(r'\s*/\s*', ' OR ', spdx.strip())
+    words = []
+    for w in re.split(r'(\s+|\(|\))', spdx):
+        w = re.sub(r'^(.+)-or-later$', r'\1+', re.sub(r'^(.+)-only$', r'\1', w))
+        words.append({'OR': 'or', 'AND': 'and', 'MIT': 'Expat', 'WITH': 'with'}.get(w, w))
+    text = ''.join(words)
+    return re.sub(r'with ([A-Za-z0-9.-]+)-exception', r'with \1 exception', text)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap.add_argument('--rev', default='HEAD')
+    ap.add_argument('--out', default='..')
+    args = ap.parse_args()
+    out = Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    rev = git('rev-parse', '--verify', f'{args.rev}^{{commit}}').decode().strip()
+    date = git('log', '-1', '--date=format-local:%Y%m%d', '--format=%cd', rev, env={**os.environ, 'TZ': 'UTC'}).decode().strip()
+    version = f'0.0~git{date}.{rev[:9]}'
+    print(f'cinch {version} from {rev}', flush=True)
+
+    main_tar = out / f'cinch_{version}.orig.tar.xz'
+    with open(main_tar, 'wb') as f:
+        archive = subprocess.Popen(['git', 'archive', '--format=tar', f'--prefix=cinch-{version}/', rev], stdout=subprocess.PIPE)
+        subprocess.run(['xz', '-6', '-T0', '-c'], stdin=archive.stdout, stdout=f, check=True)
+        if archive.wait():
+            sys.exit('git archive failed')
+
+    pins = {}
+    for lock in PINS:
+        pinned = json.loads(git('show', f'{rev}:{lock}'))
+        pins.setdefault(pinned['revision'], pinned)
+    archives = {r: pinned_archive(r) for r in pins}
+    xz(out / f'cinch_{version}.orig-pinned-seed.tar.xz',
+       [('pinned-seed/', Path('/')), *((f'pinned-seed/{r}.tar', data) for r, data in sorted(archives.items()))])
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        extract(git('archive', '--format=tar', rev, 'seed', 'tools/cinch-bootstrap', GRAMMAR), tmp / 'rev')
+        for r, data in archives.items():
+            extract(data, tmp / r)
+        manifests = [d / m for d in [tmp / 'rev', *(tmp / r for r in archives)] for m in MANIFESTS if (d / m).is_file()]
+        vendor = tmp / 'vendor'
+        cmd = ['cargo', 'vendor', '--quiet', '--locked', '--manifest-path', str(manifests[0])]
+        for m in manifests[1:]:
+            cmd += ['--sync', str(m)]
+        subprocess.run([*cmd, str(vendor)], check=True, stdout=subprocess.DEVNULL)
+        paragraphs, licences = [], set()
+        for crate in sorted(vendor.iterdir()):
+            meta = tomllib.loads((crate / 'Cargo.toml').read_text())['package']
+            if FOREIGN.match(meta['name']):
+                for child in crate.iterdir():
+                    if child.name not in ('Cargo.toml', '.cargo-checksum.json'):
+                        shutil.rmtree(child) if child.is_dir() else child.unlink()
+                (crate / 'src').mkdir()
+                (crate / 'src/lib.rs').write_text('')
+            # Cargo checks the crate against Cargo.lock by the package checksum; the per-file
+            # list goes, since dpkg-source drops files such as Cargo.toml.orig on unpacking
+            # and the source package's own checksums cover every file.
+            checksum = json.loads((crate / '.cargo-checksum.json').read_text())
+            checksum['files'] = {}
+            (crate / '.cargo-checksum.json').write_text(json.dumps(checksum))
+            licence = meta.get('license')
+            if not licence:
+                sys.exit(f'{crate.name}: no SPDX licence in its Cargo.toml (license-file: {meta.get("license-file")})')
+            authors = meta.get('authors') or [f'the {meta["name"]} authors']
+            paragraphs.append(f'Files: vendor/{crate.name}/*\nCopyright: ' + '\n           '.join(authors)
+                              + f'\nLicense: {dep5(licence)}\nComment: {meta["name"]} {meta["version"]}')
+            licences.add(licence)
+        members = [('vendor/', Path('/'))]
+        for path in sorted(vendor.rglob('*')):
+            members.append((f'vendor/{path.relative_to(vendor)}' + ('/' if path.is_dir() else ''), path))
+        xz(out / f'cinch_{version}.orig-vendor.tar.xz', members)
+    (out / 'copyright-vendor').write_text('\n\n'.join(paragraphs) + '\n')
+    print(f'{len(paragraphs)} crates vendored; licences: {"; ".join(sorted(licences))}')
+    for f in sorted(out.glob(f'cinch_{version}.orig*.tar.xz')):
+        print(f'{f.name} {f.stat().st_size} bytes')
+
+
+if __name__ == '__main__':
+    main()

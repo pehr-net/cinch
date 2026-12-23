@@ -1,0 +1,63 @@
+#!/usr/bin/python3
+"""Install Stage 3 and what a program's build links into the package tree.
+
+    debian/install-tree BOOT SOURCE DEST PREFIX
+
+BOOT is the bootstrap build directory (build/bootstrap), SOURCE the source
+tree, DEST the package's copy of PREFIX (debian/cinch/usr/lib/cinch). The
+layout under PREFIX is the bootstrap tree's, pared to what a build reads:
+
+    build/bootstrap/stage3/cinch               the Stage 3 compiler
+    build/bootstrap/stage3/base.cpk            the standard library's interfaces
+    build/bootstrap/stage3/base-objects.json   the library object and runtime archive, by path
+    build/bootstrap/library-provider/HASH/     library.o, library.ll, libcinchruntime.a
+    packages/stdlib/                           standard library sources
+    tools/cinch-bootstrap/                     the crate that joins a program's modules
+    seed/runtime/abi_source_manifest.rs        the runtime's source identity, which that
+    seed/runtime/src/...                       crate compiles in, with the files it embeds
+
+so a driver given the stage directory finds the standard library sources
+three levels up, as it does in a build tree. base-objects.json names files by
+absolute path; the installed copy names them under PREFIX."""
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+boot, source, dest, prefix = (Path(a) for a in sys.argv[1:5])
+stage = boot / 'stage3'
+objects = json.loads((stage / 'base-objects.json').read_text())
+provider = Path(objects['object']).parent
+if provider.parent != boot / 'library-provider':
+    sys.exit(f'base-objects.json names an object outside {boot}/library-provider: {provider}')
+if Path(objects['runtime_archive']).parent != provider:
+    sys.exit('base-objects.json names a runtime archive beside another object')
+
+
+def put(src, rel, mode=0o644):
+    target = dest / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, target)
+    target.chmod(mode)
+
+
+put(stage / 'cinch', 'build/bootstrap/stage3/cinch', 0o755)
+put(stage / 'base.cpk', 'build/bootstrap/stage3/base.cpk')
+installed = Path(prefix) / 'build/bootstrap/library-provider' / provider.name
+for name in ('library.o', 'library.ll', 'libcinchruntime.a'):
+    put(provider / name, f'build/bootstrap/library-provider/{provider.name}/{name}')
+objects['metadata'] = str(Path(prefix) / 'build/bootstrap/stage3/base.cpk')
+objects['object'] = str(installed / 'library.o')
+objects['runtime_archive'] = str(installed / 'libcinchruntime.a')
+(dest / 'build/bootstrap/stage3/base-objects.json').write_text(json.dumps(objects, sort_keys=True, separators=(',', ':')))
+(dest / 'build/bootstrap/stage3/base-objects.json').chmod(0o644)
+
+for rel in ('packages/stdlib', 'tools/cinch-bootstrap/src'):
+    shutil.copytree(source / rel, dest / rel, ignore=shutil.ignore_patterns('target', 'build'))
+for rel in ('tools/cinch-bootstrap/Cargo.toml', 'tools/cinch-bootstrap/Cargo.lock'):
+    put(source / rel, rel)
+manifest = 'seed/runtime/abi_source_manifest.rs'
+put(source / manifest, manifest)
+for rel in re.findall(r'include_bytes!\("([^"]+)"\)', (source / manifest).read_text()):
+    put(source / 'seed/runtime' / rel, f'seed/runtime/{rel}')
